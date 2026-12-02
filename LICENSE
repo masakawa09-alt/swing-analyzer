@@ -1,0 +1,36 @@
+swing-analyzer
+Copyright (c) 2026 masakawa09-alt. All rights reserved.
+
+【日本語】
+本ソフトウェア（以下「本ツール」）は、作成者本人および作成者が許可した知人が、
+個人的な目的で利用する場合に限り、無償で利用できます。
+
+次の行為は、作成者の事前の書面（メール等）による許諾がない限り禁止します。
+1. 本ツールの再配布、複製物の公開、ソースコードの転載
+2. 本ツールを改変したものの公開・配布
+3. 商用利用（有償サービス・有償指導・広告収入を目的とした利用を含む）
+4. 他のサービス・製品への組み込み
+
+本ツールは現状有姿（AS IS）で提供され、正確性・特定目的への適合性・
+不具合がないことを含め、いかなる保証もしません。本ツールの利用により生じた
+損害について、作成者は責任を負いません。本ツールが表示する数値は概算であり、
+医療・診断・ケガの予防を目的とするものではありません。
+
+他人が写った動画を解析する場合は、本人（未成年は保護者）の同意を得てください。
+
+【English】
+This software ("the Tool") may be used free of charge for personal, non-commercial
+purposes only, by the author and by acquaintances the author has permitted.
+Without the author's prior written permission, you may not redistribute the Tool
+or its source code, publish or distribute modified versions, use it commercially,
+or incorporate it into other services or products.
+The Tool is provided "AS IS", without warranty of any kind. The author is not
+liable for any damages arising from its use. Displayed values are estimates and
+are not intended for medical, diagnostic, or injury-prevention purposes.
+
+【Third-party software / 第三者のソフトウェア】
+This Tool loads MediaPipe Pose (https://github.com/google-ai-edge/mediapipe)
+at runtime via the jsDelivr CDN.
+MediaPipe is Copyright (c) Google LLC and licensed under the Apache License,
+Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+The terms above apply only to this Tool's own code, not to MediaPipe.
