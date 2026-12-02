@@ -1,0 +1,1466 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="スイング解析" />
+  <meta name="theme-color" content="#11161f" />
+  <title>スイング動作解析 試作v7 iPhone対応</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", sans-serif;
+      background: #11161f;
+      color: #eef2f7;
+      padding: 12px;
+    }
+    h1 {
+      font-size: 1.15rem;
+      margin: 0 0 10px;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      background: #1b2330;
+      padding: 10px;
+      border-radius: 8px;
+      margin-bottom: 10px;
+    }
+    button, label.btn, select {
+      background: #2b3a52;
+      color: #fff;
+      border: 1px solid #44597a;
+      border-radius: 8px;
+      padding: 7px 11px;
+      min-height: 36px;
+      font-size: 0.88rem;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:hover, label.btn:hover, select:hover {
+      background: #384c6b;
+    }
+    button.active, button.mode-active {
+      background: #1f7a5c;
+      border-color: #36a882;
+    }
+    input[type="file"] {
+      display: none;
+    }
+    .num-box, .range-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      color: #c8d3e3;
+    }
+    .num-box input {
+      width: 72px;
+      padding: 5px 6px;
+      border-radius: 6px;
+      border: 1px solid #44597a;
+      background: #11161f;
+      color: #fff;
+      font-size: 0.88rem;
+    }
+    .range-box input[type="range"] {
+      width: 90px;
+      cursor: pointer;
+    }
+    .seek-bar-box {
+      background: #1b2330;
+      border: 1px solid #2a3548;
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .seek-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.85rem;
+    }
+    .seek-row span.label {
+      min-width: 76px;
+      color: #c8d3e3;
+    }
+    .seek-row input[type="range"] {
+      flex: 1;
+      cursor: pointer;
+    }
+    .seek-row span.time-txt {
+      min-width: 105px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: #7ee2b8;
+    }
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(300px, 1fr) 330px;
+      gap: 14px;
+      align-items: start;
+    }
+    .stage {
+      position: relative;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid #2a3548;
+      min-height: 300px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    /* 2画面モードのレイアウト（デフォルトは横並び、狭い縦画面は縦並び） */
+    .stage.dual-mode {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 6px;
+      background: #0a0e14;
+    }
+    @media (max-width: 760px) and (orientation: portrait) {
+      .stage.dual-mode {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto;
+      }
+    }
+    video {
+      display: none;
+    }
+    canvas {
+      max-width: 100%;
+      max-height: 72vh;
+      display: block;
+      touch-action: none;
+    }
+    .stage.dual-mode canvas {
+      width: 100%;
+      height: auto;
+      max-height: 68vh;
+    }
+    canvas.picking {
+      cursor: crosshair;
+    }
+    .panel {
+      background: #1b2330;
+      border: 1px solid #2a3548;
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 0.88rem;
+      line-height: 1.55;
+    }
+    .panel h2 {
+      font-size: 0.98rem;
+      margin: 12px 0 6px;
+      border-bottom: 1px solid #2d3b52;
+      padding-bottom: 4px;
+    }
+    .panel h2:first-child {
+      margin-top: 0;
+    }
+    .metric {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin: 4px 0;
+    }
+    .metric span.val {
+      font-weight: bold;
+      color: #7ee2b8;
+      font-variant-numeric: tabular-nums;
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .btn-row button {
+      flex: 1 1 auto;
+      padding: 6px 9px;
+      min-height: 34px;
+      font-size: 0.83rem;
+    }
+    .status-note {
+      margin-top: 10px;
+      padding: 8px;
+      border-radius: 6px;
+      background: #131a24;
+      border: 1px solid #28364b;
+      font-size: 0.8rem;
+      color: #ffd166;
+    }
+    .hint {
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: #a8b7ce;
+    }
+    @media (max-width: 900px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+      canvas {
+        max-height: 55vh;
+      }
+    }
+    /* ===== iPhone / スマホ対応 (v7) ===== */
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    button, label.btn, select { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; text-align: center; }
+    input[type="number"], select { font-size: 16px; } /* iOSの自動ズーム防止 */
+    /* videoはdisplay:noneだとiOSでフレームが取れないことがあるため、画面外の極小要素にする */
+    .video-pool { position: fixed; left: 0; top: 0; width: 2px; height: 2px; overflow: hidden; opacity: 0.01; pointer-events: none; z-index: -1; }
+    .video-pool video { display: block; width: 2px; height: 2px; }
+    :root { --cmax: 72vh; }
+    canvas { width: auto; height: auto; max-width: 100%; max-height: var(--cmax); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .stage.dual-mode canvas { width: auto; height: auto; max-width: 100%; max-height: var(--cmax); justify-self: center; }
+    .stage.dual-mode:not(.stack) { grid-template-columns: 1fr 1fr; }
+    .stage.dual-mode.stack { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+    @media (max-width: 900px) {
+      body { display: flex; flex-direction: column; gap: 10px; }
+      h1 { order: 0; margin: 0; font-size: 1rem; }
+      .main-grid { display: contents; }
+      /* 動画は常に画面上部に固定し、下の操作をスクロールしても見えるようにする */
+      .stage { order: 1; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; min-height: 160px; --cmax: 38vh; }
+      .stage.dual-mode.stack { --cmax: 19vh; }
+      .seek-bar-box { order: 2; margin: 0; padding: 6px 10px; }
+      .toolbar { order: 3; margin: 0; display: grid; grid-template-columns: 1fr 1fr; }
+      .panel { order: 4; }
+      button, label.btn, select { min-height: 44px; display: flex; align-items: center; justify-content: center; }
+      .btn-row button { min-height: 42px; }
+      .seek-row span.label { min-width: 58px; font-size: 0.76rem; }
+      .seek-row span.time-txt { min-width: 92px; font-size: 0.76rem; }
+      .seek-row input[type="range"] { height: 32px; }
+      .range-box input[type="range"] { width: 110px; height: 30px; }
+      .num-box input { font-size: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <h1>野球スイング動作解析 v7（iPhone対応）</h1>
+
+  <div class="toolbar">
+    <label class="btn">
+      動画Aを選ぶ
+      <input type="file" id="fileInputA" accept="video/*" />
+    </label>
+    <label class="btn">
+      動画Bを選ぶ
+      <input type="file" id="fileInputB" accept="video/*" />
+    </label>
+    <button id="playBtn">再生 / 一時停止</button>
+    <button id="prevFrameBtn">◀ 1コマ戻る</button>
+    <button id="nextFrameBtn">1コマ進む ▶</button>
+    <select id="viewModeSelect" title="表示モード">
+      <option value="overlay">表示: 重ね合わせ</option>
+      <option value="dual">表示: 2画面（自動縦/横）</option>
+    </select>
+    <div class="num-box">
+      <span>速度:</span>
+      <select id="speedRateSelect">
+        <option value="1">1.0x</option>
+        <option value="0.5">0.5x</option>
+        <option value="0.25">0.25x</option>
+        <option value="0.1">0.1x</option>
+      </select>
+    </div>
+    <button id="pinModeBtn">定点ピンを追加</button>
+    <button id="toggleTrackBtn" class="active">部位追尾: ON</button>
+    <button id="calibBtn">基準長を設定</button>
+    <button id="setHeadLineBtn">頭基準線</button>
+    <button id="clearTrailBtn">軌跡クリア</button>
+    <button id="togglePoseBtn" class="active">骨格: ON</button>
+    <div class="num-box">
+      <span>基準長(cm):</span>
+      <input type="number" id="refLengthCmInput" value="84.5" min="1" max="500" step="0.1" />
+    </div>
+    <div class="num-box">
+      <span>FPS:</span>
+      <input type="number" id="fpsInput" value="120" min="24" max="240" />
+    </div>
+  </div>
+
+  <!-- シークバー（巻き戻し・位置移動） -->
+  <div class="seek-bar-box">
+    <div class="seek-row">
+      <span class="label">動画A 位置</span>
+      <input type="range" id="seekA" min="0" max="100" step="0.001" value="0" />
+      <span class="time-txt" id="seekATxt">0.000 / 0.000s</span>
+    </div>
+    <div class="seek-row">
+      <span class="label">動画B 位置</span>
+      <input type="range" id="seekB" min="0" max="100" step="0.001" value="0" />
+      <span class="time-txt" id="seekBTxt">0.000 / 0.000s</span>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <div class="stage" id="stage">
+      <canvas id="canvasA"></canvas>
+      <canvas id="canvasB" style="display: none;"></canvas>
+    </div>
+
+    <div class="panel">
+      <h2>2画面・開始位置・同期</h2>
+      <div class="metric"><span>A 開始位置</span><span class="val" id="startAVal">0.000 s</span></div>
+      <div class="metric"><span>B 開始位置</span><span class="val" id="startBVal">0.000 s</span></div>
+      <div class="btn-row">
+        <button id="setStartABtn">現位置をA開始に</button>
+        <button id="setStartBBtn">現位置をB開始に</button>
+        <button id="jumpStartBtn">開始位置へ戻す</button>
+      </div>
+
+      <h2>重ね合わせ調整（重ね合わせ時）</h2>
+      <div class="metric">
+        <span>動画B 透過度</span>
+        <span class="range-box">
+          <input type="range" id="overlayAlphaInput" min="0" max="100" value="45" />
+          <span class="val" id="overlayAlphaVal">45%</span>
+        </span>
+      </div>
+      <div class="metric">
+        <span>動画B 横ズレ(X)</span>
+        <span class="range-box">
+          <input type="range" id="offsetXInput" min="-300" max="300" value="0" />
+          <span class="val" id="offsetXVal">0 px</span>
+        </span>
+      </div>
+      <div class="metric">
+        <span>動画B 縦ズレ(Y)</span>
+        <span class="range-box">
+          <input type="range" id="offsetYInput" min="-200" max="200" value="0" />
+          <span class="val" id="offsetYVal">0 px</span>
+        </span>
+      </div>
+      <div class="btn-row">
+        <button id="resetOverlayPosBtn">位置ズレをリセット</button>
+      </div>
+
+      <h2>計測・確認パネル（動画A基準）</h2>
+      <div class="metric"><span>現在時刻</span><span class="val" id="timeVal">0.000 s</span></div>
+      <div class="metric"><span>推定フレーム</span><span class="val" id="frameVal">0</span></div>
+      <div class="metric"><span>スケール</span><span class="val" id="scaleVal">未設定</span></div>
+      <div class="metric"><span>手元概算速度</span><span class="val" id="speedVal">-- km/h</span></div>
+      <div class="metric"><span>左膝角度</span><span class="val" id="leftKneeVal">--°</span></div>
+      <div class="metric"><span>右膝角度</span><span class="val" id="rightKneeVal">--°</span></div>
+      <div class="metric"><span>頭基準線ズレ</span><span class="val" id="headShiftVal">-- px</span></div>
+
+      <h2>定点ピン・追尾・区間（A→B）</h2>
+      <div class="metric"><span>定点ピン数</span><span class="val" id="pinCountVal">0 点</span></div>
+      <div class="metric"><span>最新ピン→手元</span><span class="val" id="pinToWristVal">--</span></div>
+      <div class="metric"><span>区間移動量</span><span class="val" id="spanDistVal">--</span></div>
+      <div class="btn-row">
+        <button id="markStartBtn">区間始点(A)</button>
+        <button id="markEndBtn">区間終点(B)</button>
+        <button id="clearPinsSpanBtn">ピン・区間クリア</button>
+      </div>
+
+      <div class="status-note" id="statusNote">
+        準備完了：動画A・Bの読み込み、シークバー、2画面同期、定点ピンの部位追尾をお試しください。
+      </div>
+
+      <div class="hint">
+        ・<strong>同期再生：</strong>A/Bそれぞれの開始位置を設定してから「再生」を押すと、設定した開始位置から同期再生します。<br />
+        ・<strong>部位追尾：</strong>ピン追加時の周辺画像を記憶して追尾し、黄色の軌跡を描きます。ズレたピンはドラッグで手動修正できます。
+      </div>
+    </div>
+  </div>
+
+  <div class="video-pool">
+    <video id="videoA" playsinline webkit-playsinline muted preload="auto" disablepictureinpicture></video>
+    <video id="videoB" playsinline webkit-playsinline muted preload="auto" disablepictureinpicture></video>
+  </div>
+
+  <!-- 追尾パッチ比較用のオフスクリーンCanvas -->
+  <canvas id="patchWorkCanvas" style="display: none;"></canvas>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+  <script>
+    const fileInputA = document.getElementById("fileInputA");
+    const fileInputB = document.getElementById("fileInputB");
+    const videoA = document.getElementById("videoA");
+    const videoB = document.getElementById("videoB");
+
+    const stage = document.getElementById("stage");
+    const canvasA = document.getElementById("canvasA");
+    const ctxA = canvasA.getContext("2d");
+    const canvasB = document.getElementById("canvasB");
+    const ctxB = canvasB.getContext("2d");
+
+    const patchWorkCanvas = document.getElementById("patchWorkCanvas");
+    const patchWorkCtx = patchWorkCanvas.getContext("2d", { willReadFrequently: true });
+
+    const playBtn = document.getElementById("playBtn");
+    const prevFrameBtn = document.getElementById("prevFrameBtn");
+    const nextFrameBtn = document.getElementById("nextFrameBtn");
+    const viewModeSelect = document.getElementById("viewModeSelect");
+    const speedRateSelect = document.getElementById("speedRateSelect");
+    const pinModeBtn = document.getElementById("pinModeBtn");
+    const toggleTrackBtn = document.getElementById("toggleTrackBtn");
+    const calibBtn = document.getElementById("calibBtn");
+    const setHeadLineBtn = document.getElementById("setHeadLineBtn");
+    const clearTrailBtn = document.getElementById("clearTrailBtn");
+    const togglePoseBtn = document.getElementById("togglePoseBtn");
+    const refLengthCmInput = document.getElementById("refLengthCmInput");
+    const fpsInput = document.getElementById("fpsInput");
+
+    const seekA = document.getElementById("seekA");
+    const seekB = document.getElementById("seekB");
+    const seekATxt = document.getElementById("seekATxt");
+    const seekBTxt = document.getElementById("seekBTxt");
+
+    const startAVal = document.getElementById("startAVal");
+    const startBVal = document.getElementById("startBVal");
+    const setStartABtn = document.getElementById("setStartABtn");
+    const setStartBBtn = document.getElementById("setStartBBtn");
+    const jumpStartBtn = document.getElementById("jumpStartBtn");
+
+    const overlayAlphaInput = document.getElementById("overlayAlphaInput");
+    const overlayAlphaVal = document.getElementById("overlayAlphaVal");
+    const offsetXInput = document.getElementById("offsetXInput");
+    const offsetXVal = document.getElementById("offsetXVal");
+    const offsetYInput = document.getElementById("offsetYInput");
+    const offsetYVal = document.getElementById("offsetYVal");
+    const resetOverlayPosBtn = document.getElementById("resetOverlayPosBtn");
+
+    const markStartBtn = document.getElementById("markStartBtn");
+    const markEndBtn = document.getElementById("markEndBtn");
+    const clearPinsSpanBtn = document.getElementById("clearPinsSpanBtn");
+
+    const timeVal = document.getElementById("timeVal");
+    const frameVal = document.getElementById("frameVal");
+    const scaleVal = document.getElementById("scaleVal");
+    const speedVal = document.getElementById("speedVal");
+    const leftKneeVal = document.getElementById("leftKneeVal");
+    const rightKneeVal = document.getElementById("rightKneeVal");
+    const headShiftVal = document.getElementById("headShiftVal");
+    const pinCountVal = document.getElementById("pinCountVal");
+    const pinToWristVal = document.getElementById("pinToWristVal");
+    const spanDistVal = document.getElementById("spanDistVal");
+    const statusNote = document.getElementById("statusNote");
+
+    let showPose = true;
+    let trackPins = true;
+    let headReferenceX = null;
+    let currentLandmarks = null;
+    let latestWristPx = null;
+    let wristTrail = [];
+    let isSeekingA = false;
+    let syncTimer = null;
+
+    // 2画面 / 重ね合わせ / 開始位置
+    let viewMode = "overlay"; // 'overlay' | 'dual'
+    let startTimeA = 0;
+    let startTimeB = 0;
+    let overlayAlpha = 0.45;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    // モード管理（'none' | 'pin' | 'calib'）
+    let activeMode = "none";
+    let draggingPinIndex = null;
+
+    // pins: { x, y, label, trail: [{x,y}], template: Object|null }
+    let pins = [];
+    let spanStart = null;
+    let spanEnd = null;
+
+    // スケールキャリブレーション用
+    let calibPoints = [];
+    let metersPerPixel = null;
+
+    // 速度計算用
+    let prevWristSample = null;
+    let currentSpeedKmh = null;
+
+    let pose = null;
+    let poseFailed = false;
+    try {
+      pose = new Pose({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+      });
+      pose.setOptions({
+        modelComplexity: 1,
+        smoothLandmarks: true,
+        enableSegmentation: false,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      });
+    } catch (err) {
+      console.error(err);
+      pose = null;
+      poseFailed = true;
+    }
+
+    let manualPlaying = false;
+    let manualToken = 0;
+    let pendingSeekA = null;
+    let scrubbing = false;
+    let poseBusy = false;
+    let poseQueued = false;
+
+    // 動画Bを指定秒数へ移動し、フレームが描画可能になったら再描画する
+    function seekVideoBAndRender(targetTime) {
+      if (!videoB.src) {
+        renderFrames();
+        return;
+      }
+      const clamped = Math.max(0, Math.min(videoB.duration || targetTime, targetTime));
+      if (Math.abs((videoB.currentTime || 0) - clamped) < 0.0005 && videoB.readyState >= 2) {
+        renderFrames();
+        return;
+      }
+
+      const onSeekedOnce = () => {
+        videoB.removeEventListener("seeked", onSeekedOnce);
+        renderFrames();
+      };
+      videoB.addEventListener("seeked", onSeekedOnce, { once: true });
+      videoB.currentTime = clamped;
+    }
+
+    function formatDistance(distPx) {
+      if (distPx === null || distPx === undefined) return "--";
+      if (metersPerPixel !== null) {
+        const cm = distPx * metersPerPixel * 100;
+        return `${cm.toFixed(1)} cm (${Math.round(distPx)} px)`;
+      }
+      return `${Math.round(distPx)} px`;
+    }
+
+    function getWristMidpointPx(landmarks) {
+      if (!landmarks) return null;
+      const lw = landmarks[15];
+      const rw = landmarks[16];
+      if (!lw || !rw || lw.visibility < 0.4 || rw.visibility < 0.4) return null;
+      return {
+        x: ((lw.x + rw.x) / 2) * canvasA.width,
+        y: ((lw.y + rw.y) / 2) * canvasA.height
+      };
+    }
+
+    function updateSpeedFromWrist(wristPx) {
+      const nowTime = videoA.currentTime || 0;
+      if (!wristPx || metersPerPixel === null) {
+        currentSpeedKmh = null;
+        prevWristSample = wristPx ? { x: wristPx.x, y: wristPx.y, time: nowTime } : null;
+        return;
+      }
+
+      if (prevWristSample) {
+        const dt = Math.abs(nowTime - prevWristSample.time);
+        if (dt >= 0.001 && dt <= 0.5) {
+          const distPx = Math.hypot(wristPx.x - prevWristSample.x, wristPx.y - prevWristSample.y);
+          const distM = distPx * metersPerPixel;
+          currentSpeedKmh = (distM / dt) * 3.6;
+        }
+      }
+      prevWristSample = { x: wristPx.x, y: wristPx.y, time: nowTime };
+    }
+
+    // 現在の動画AフレームをオフスクリーンCanvasに展開してパッチ取得・追尾を行う
+    function syncPatchSource() {
+      if (!videoA.videoWidth || !canvasA.width || !canvasA.height) return false;
+      if (patchWorkCanvas.width !== canvasA.width) patchWorkCanvas.width = canvasA.width;
+      if (patchWorkCanvas.height !== canvasA.height) patchWorkCanvas.height = canvasA.height;
+      patchWorkCtx.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
+      return true;
+    }
+
+    function captureTemplatePatch(cx, cy, halfSize = 18) {
+      if (!syncPatchSource()) return null;
+      const x0 = Math.max(0, Math.round(cx - halfSize));
+      const y0 = Math.max(0, Math.round(cy - halfSize));
+      const w = Math.min(patchWorkCanvas.width - x0, halfSize * 2);
+      const h = Math.min(patchWorkCanvas.height - y0, halfSize * 2);
+      if (w < 8 || h < 8) return null;
+      return {
+        imageData: patchWorkCtx.getImageData(x0, y0, w, h),
+        offsetX: cx - x0,
+        offsetY: cy - y0,
+        w,
+        h
+      };
+    }
+
+    function updateTrackedPins() {
+      if (!trackPins || pins.length === 0) return;
+      if (!syncPatchSource()) return;
+
+      const searchRadius = 26;
+      const step = 2;
+
+      for (const pin of pins) {
+        if (!pin.template) continue;
+        const { imageData: tpl, offsetX: ox, offsetY: oy, w, h } = pin.template;
+        const tplData = tpl.data;
+
+        const minTopLeftX = Math.max(0, Math.round(pin.x - ox - searchRadius));
+        const maxTopLeftX = Math.min(patchWorkCanvas.width - w, Math.round(pin.x - ox + searchRadius));
+        const minTopLeftY = Math.max(0, Math.round(pin.y - oy - searchRadius));
+        const maxTopLeftY = Math.min(patchWorkCanvas.height - h, Math.round(pin.y - oy + searchRadius));
+
+        if (maxTopLeftX < minTopLeftX || maxTopLeftY < minTopLeftY) continue;
+
+        const searchW = maxTopLeftX - minTopLeftX + w;
+        const searchH = maxTopLeftY - minTopLeftY + h;
+        const candData = patchWorkCtx.getImageData(minTopLeftX, minTopLeftY, searchW, searchH).data;
+
+        let bestSad = Infinity;
+        let bestX = pin.x;
+        let bestY = pin.y;
+
+        for (let sy = 0; sy <= maxTopLeftY - minTopLeftY; sy += step) {
+          for (let sx = 0; sx <= maxTopLeftX - minTopLeftX; sx += step) {
+            let sad = 0;
+            let count = 0;
+            for (let py = 0; py < h; py += 2) {
+              const rowCand = (sy + py) * searchW * 4;
+              const rowTpl = py * w * 4;
+              for (let px = 0; px < w; px += 2) {
+                const ic = rowCand + (sx + px) * 4;
+                const it = rowTpl + px * 4;
+                const grayCand = (candData[ic] + candData[ic + 1] + candData[ic + 2]) / 3;
+                const grayTpl = (tplData[it] + tplData[it + 1] + tplData[it + 2]) / 3;
+                sad += Math.abs(grayCand - grayTpl);
+                count++;
+              }
+            }
+            const avgSad = count > 0 ? sad / count : Infinity;
+            if (avgSad < bestSad) {
+              bestSad = avgSad;
+              bestX = minTopLeftX + sx + ox;
+              bestY = minTopLeftY + sy + oy;
+            }
+          }
+        }
+
+        const moved = Math.hypot(bestX - pin.x, bestY - pin.y);
+        if (moved > 0.5 && moved <= searchRadius * 1.4 && bestSad < 65) {
+          pin.x = bestX;
+          pin.y = bestY;
+          pin.trail.push({ x: pin.x, y: pin.y });
+          if (pin.trail.length > 240) pin.trail.shift();
+        }
+      }
+    }
+
+    function handlePoseResults(results) {
+      currentLandmarks = results.poseLandmarks || null;
+      latestWristPx = getWristMidpointPx(currentLandmarks);
+
+      if (latestWristPx) {
+        wristTrail.push({ x: latestWristPx.x, y: latestWristPx.y });
+        if (wristTrail.length > 240) wristTrail.shift();
+      }
+      updateSpeedFromWrist(latestWristPx);
+      updateTrackedPins();
+      renderFrames();
+    }
+    if (pose) pose.onResults(handlePoseResults);
+
+    const READY_MSG = statusNote.textContent;
+    if (pose) {
+      statusNote.textContent = "骨格モデルを読み込み中です…（初回は通信が必要です）";
+      Promise.resolve(pose.initialize && pose.initialize())
+        .then(() => { statusNote.textContent = READY_MSG; })
+        .catch((err) => {
+          console.error(err);
+          poseFailed = true;
+          statusNote.textContent = "骨格モデルを読み込めませんでした。通信状況を確認して再読み込みしてください（骨格以外の機能は使えます）。";
+        });
+    } else {
+      statusNote.textContent = "骨格解析ライブラリを読み込めませんでした。通信状況を確認して再読み込みしてください（骨格以外の機能は使えます）。";
+    }
+
+    function recalcMetersPerPixel(notify = false) {
+      if (calibPoints.length !== 2) return;
+      const distPx = Math.hypot(calibPoints[1].x - calibPoints[0].x, calibPoints[1].y - calibPoints[0].y);
+      const lengthCm = Number(refLengthCmInput.value);
+      if (distPx > 1 && lengthCm > 0) {
+        metersPerPixel = (lengthCm / 100) / distPx;
+        if (notify) {
+          statusNote.textContent = `基準長を ${lengthCm} cm（${Math.round(distPx)} px）に更新しました。`;
+        }
+      }
+    }
+
+    function calcAngleDeg(a, b, c) {
+      if (!a || !b || !c) return null;
+      const abx = a.x - b.x;
+      const aby = a.y - b.y;
+      const cbx = c.x - b.x;
+      const cby = c.y - b.y;
+      const dot = abx * cbx + aby * cby;
+      const magAB = Math.hypot(abx, aby);
+      const magCB = Math.hypot(cbx, cby);
+      if (magAB === 0 || magCB === 0) return null;
+      const cosVal = Math.max(-1, Math.min(1, dot / (magAB * magCB)));
+      return (Math.acos(cosVal) * 180) / Math.PI;
+    }
+
+    function updateSeekBars() {
+      const durA = videoA.duration || 0;
+      const curA = videoA.currentTime || 0;
+      seekA.max = durA > 0 ? durA : 100;
+      if (!scrubbing) seekA.value = curA;
+      seekATxt.textContent = `${curA.toFixed(3)} / ${durA.toFixed(3)}s`;
+
+      const durB = videoB.duration || 0;
+      const curB = videoB.currentTime || 0;
+      seekB.max = durB > 0 ? durB : 100;
+      if (!scrubbing) seekB.value = curB;
+      seekBTxt.textContent = `${curB.toFixed(3)} / ${durB.toFixed(3)}s`;
+    }
+
+    function updateMetrics() {
+      const fps = Math.max(1, Number(fpsInput.value) || 120);
+      const t = videoA.currentTime || 0;
+      timeVal.textContent = `${t.toFixed(3)} s`;
+      frameVal.textContent = `${Math.round(t * fps)}`;
+      startAVal.textContent = `${startTimeA.toFixed(3)} s`;
+      startBVal.textContent = `${startTimeB.toFixed(3)} s`;
+
+      if (metersPerPixel === null) {
+        scaleVal.textContent = "未設定";
+        speedVal.textContent = "-- km/h";
+      } else {
+        scaleVal.textContent = `${(metersPerPixel * 1000).toFixed(2)} mm/px`;
+        speedVal.textContent = currentSpeedKmh !== null ? `${currentSpeedKmh.toFixed(1)} km/h` : "-- km/h";
+      }
+
+      pinCountVal.textContent = `${pins.length} 点`;
+      if (pins.length > 0 && latestWristPx) {
+        const lastPin = pins[pins.length - 1];
+        const d = Math.hypot(latestWristPx.x - lastPin.x, latestWristPx.y - lastPin.y);
+        pinToWristVal.textContent = formatDistance(d);
+      } else {
+        pinToWristVal.textContent = "--";
+      }
+
+      if (spanStart && spanEnd) {
+        const d = Math.hypot(spanEnd.x - spanStart.x, spanEnd.y - spanStart.y);
+        spanDistVal.textContent = formatDistance(d);
+      } else {
+        spanDistVal.textContent = "--";
+      }
+
+      if (!currentLandmarks) {
+        leftKneeVal.textContent = "--°";
+        rightKneeVal.textContent = "--°";
+        headShiftVal.textContent = "-- px";
+        return;
+      }
+
+      const lAngle = calcAngleDeg(currentLandmarks[23], currentLandmarks[25], currentLandmarks[27]);
+      const rAngle = calcAngleDeg(currentLandmarks[24], currentLandmarks[26], currentLandmarks[28]);
+
+      leftKneeVal.textContent = lAngle ? `${lAngle.toFixed(1)}°` : "--°";
+      rightKneeVal.textContent = rAngle ? `${rAngle.toFixed(1)}°` : "--°";
+
+      const nose = currentLandmarks[0];
+      if (nose && headReferenceX !== null) {
+        const noseX = nose.x * canvasA.width;
+        const diff = noseX - headReferenceX;
+        headShiftVal.textContent = `${diff >= 0 ? "+" : ""}${Math.round(diff)} px`;
+      } else {
+        headShiftVal.textContent = "-- px";
+      }
+    }
+
+    function drawArrowLine(ctx, x1, y1, x2, y2, color, label) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = 3;
+
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      const headLen = 12;
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
+
+      if (label) {
+        ctx.font = "bold 13px sans-serif";
+        ctx.fillText(label, (x1 + x2) / 2 + 6, (y1 + y2) / 2 - 6);
+      }
+      ctx.restore();
+    }
+
+    function drawOverlaysOnA(ctx) {
+      // 基準長（スケール）
+      if (calibPoints.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = "#f77f00";
+        ctx.fillStyle = "#fcbf49";
+        ctx.lineWidth = 2.5;
+        for (const pt of calibPoints) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (calibPoints.length === 2) {
+          ctx.beginPath();
+          ctx.moveTo(calibPoints[0].x, calibPoints[0].y);
+          ctx.lineTo(calibPoints[1].x, calibPoints[1].y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 頭基準線
+      if (headReferenceX !== null) {
+        ctx.save();
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(headReferenceX, 0);
+        ctx.lineTo(headReferenceX, canvasA.height);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 手元軌跡
+      if (wristTrail.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = "#00f5d4";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(wristTrail[0].x, wristTrail[0].y);
+        for (let i = 1; i < wristTrail.length; i++) {
+          ctx.lineTo(wristTrail[i].x, wristTrail[i].y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 骨格描画
+      if (showPose && currentLandmarks && typeof drawConnectors === "function") {
+        drawConnectors(ctx, currentLandmarks, POSE_CONNECTIONS, {
+          color: "#4ea8de",
+          lineWidth: 3
+        });
+        drawLandmarks(ctx, currentLandmarks, {
+          color: "#ff6b6b",
+          lineWidth: 1,
+          radius: 3
+        });
+      }
+
+      // 定点ピンと追尾軌跡
+      for (const p of pins) {
+        ctx.save();
+        if (p.trail && p.trail.length > 1) {
+          ctx.strokeStyle = "#ffbe0b";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(p.trail[0].x, p.trail[0].y);
+          for (let i = 1; i < p.trail.length; i++) {
+            ctx.lineTo(p.trail[i].x, p.trail[i].y);
+          }
+          ctx.stroke();
+        }
+        ctx.strokeStyle = "#ffffff";
+        ctx.fillStyle = "#ffbe0b";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 13px sans-serif";
+        ctx.fillText(`P${p.label}`, p.x + 10, p.y - 6);
+        ctx.restore();
+      }
+
+      // 区間 A -> B
+      if (spanStart) {
+        ctx.save();
+        ctx.fillStyle = "#8ac926";
+        ctx.beginPath();
+        ctx.arc(spanStart.x, spanStart.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = "bold 13px sans-serif";
+        ctx.fillText("A", spanStart.x + 8, spanStart.y + 4);
+        ctx.restore();
+      }
+      if (spanEnd) {
+        ctx.save();
+        ctx.fillStyle = "#ff595e";
+        ctx.beginPath();
+        ctx.arc(spanEnd.x, spanEnd.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = "bold 13px sans-serif";
+        ctx.fillText("B", spanEnd.x + 8, spanEnd.y + 4);
+        ctx.restore();
+      }
+      if (spanStart && spanEnd) {
+        const d = Math.hypot(spanEnd.x - spanStart.x, spanEnd.y - spanStart.y);
+        drawArrowLine(ctx, spanStart.x, spanStart.y, spanEnd.x, spanEnd.y, "#ff9f1c", formatDistance(d));
+      }
+    }
+
+    function renderFrames() {
+      updateSeekBars();
+      if (!videoA.videoWidth || !videoA.videoHeight) return;
+
+      if (viewMode === "dual") {
+        stage.classList.add("dual-mode");
+        canvasB.style.display = "block";
+        if (canvasB.width !== canvasA.width) canvasB.width = canvasA.width;
+        if (canvasB.height !== canvasA.height) canvasB.height = canvasA.height;
+        // 横長動画×縦持ちスマホのときだけ上下に並べる（縦動画は左右2画面）
+        stage.classList.toggle("stack", videoA.videoWidth > videoA.videoHeight && window.matchMedia("(max-width: 760px) and (orientation: portrait)").matches);
+
+        ctxA.clearRect(0, 0, canvasA.width, canvasA.height);
+        ctxA.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
+        drawOverlaysOnA(ctxA);
+
+        ctxB.clearRect(0, 0, canvasB.width, canvasB.height);
+        if (videoB.src && videoB.readyState >= 2) {
+          ctxB.drawImage(videoB, 0, 0, canvasB.width, canvasB.height);
+        } else {
+          ctxB.fillStyle = "#141c28";
+          ctxB.fillRect(0, 0, canvasB.width, canvasB.height);
+          ctxB.fillStyle = "#9fb0c7";
+          ctxB.font = "15px sans-serif";
+          ctxB.fillText(videoB.src ? "動画B フレーム読込中..." : "動画B未選択", 20, 36);
+        }
+      } else {
+        stage.classList.remove("dual-mode");
+        canvasB.style.display = "none";
+
+        ctxA.clearRect(0, 0, canvasA.width, canvasA.height);
+        ctxA.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
+
+        if (videoB.src && videoB.readyState >= 2 && overlayAlpha > 0) {
+          ctxA.save();
+          ctxA.globalAlpha = overlayAlpha;
+          ctxA.drawImage(videoB, offsetX, offsetY, canvasA.width, canvasA.height);
+          ctxA.restore();
+        }
+        drawOverlaysOnA(ctxA);
+      }
+
+      updateMetrics();
+    }
+
+    async function processCurrentFrame() {
+      if (!videoA.videoWidth || !videoA.videoHeight) return;
+      if (showPose && pose && !poseFailed) {
+        if (poseBusy) { poseQueued = true; return; }
+        poseBusy = true;
+        try {
+          await pose.send({ image: videoA });
+        } catch (err) {
+          console.error(err);
+          poseFailed = true;
+          statusNote.textContent = "骨格解析でエラーが発生しました。再読み込みしてください。";
+          currentLandmarks = null;
+          renderFrames();
+        }
+        poseBusy = false;
+        if (poseQueued && videoA.paused) { poseQueued = false; processCurrentFrame(); }
+        poseQueued = false;
+      } else {
+        currentLandmarks = null;
+        latestWristPx = null;
+        currentSpeedKmh = null;
+        prevWristSample = null;
+        updateTrackedPins();
+        renderFrames();
+      }
+    }
+
+    function keepSyncDuringPlay() {
+      if (!videoB.src || videoA.paused || videoA.ended) return;
+      const elapsedA = Math.max(0, videoA.currentTime - startTimeA);
+      const expectedB = Math.min(videoB.duration || Infinity, startTimeB + elapsedA);
+      const drift = Math.abs(videoB.currentTime - expectedB);
+      if (drift > 0.08 && expectedB >= 0) {
+        videoB.currentTime = expectedB;
+      }
+      if (videoB.paused && !videoB.ended && expectedB < (videoB.duration || 0)) {
+        videoB.play().catch(() => {});
+      }
+    }
+
+    async function loopDuringPlay() {
+      if (videoA.paused || videoA.ended) {
+        clearInterval(syncTimer);
+        syncTimer = null;
+        return;
+      }
+      keepSyncDuringPlay();
+      await processCurrentFrame();
+      requestAnimationFrame(loopDuringPlay);
+    }
+
+    function applyPlaybackRate() {
+      const rate = Number(speedRateSelect.value) || 1;
+      videoA.playbackRate = rate;
+      if (videoB.src) {
+        videoB.playbackRate = rate;
+      }
+    }
+
+    // ---- iPhone対応ヘルパー ----
+    const _origPausedA = videoA.pause.bind(videoA);
+    videoA.pause = function () { manualPlaying = false; _origPausedA(); };
+
+    ["pointerdown", "touchstart"].forEach((ev) => {
+      seekA.addEventListener(ev, () => { scrubbing = true; }, { passive: true });
+      seekB.addEventListener(ev, () => { scrubbing = true; }, { passive: true });
+    });
+    ["pointerup", "pointercancel", "touchend", "touchcancel", "change"].forEach((ev) => {
+      seekA.addEventListener(ev, () => { scrubbing = false; });
+      seekB.addEventListener(ev, () => { scrubbing = false; });
+    });
+    window.addEventListener("resize", () => renderFrames());
+
+    // iOSは読み込み直後にフレームが取れないことがあるため、一瞬だけ再生→停止して初期化する
+    function primeVideo(v, cb) {
+      v.muted = true;
+      const finish = () => { cb && cb(); };
+      try {
+        const p = v.play();
+        if (p && p.then) {
+          p.then(() => { v.pause(); finish(); }).catch(finish);
+        } else {
+          v.pause(); finish();
+        }
+      } catch (e) { finish(); }
+    }
+
+    function seekTo(v, t) {
+      return new Promise((resolve) => {
+        const target = Math.max(0, Math.min(v.duration || t, t));
+        if (Math.abs(v.currentTime - target) < 0.0005) { resolve(); return; }
+        const done = () => { v.removeEventListener("seeked", done); clearTimeout(timer); resolve(); };
+        const timer = setTimeout(done, 1000);
+        v.addEventListener("seeked", done);
+        v.currentTime = target;
+      });
+    }
+
+    function isManualRate() {
+      return (Number(speedRateSelect.value) || 1) < 0.5;
+    }
+
+    // 0.25x / 0.1x：1コマずつシークしながら擬似スロー再生
+    async function startManualPlay() {
+      if (!videoA.src) return;
+      const my = ++manualToken;
+      manualPlaying = true;
+      const baseA = Math.max(videoA.currentTime || 0, startTimeA);
+      const wall0 = performance.now();
+      const rate = Number(speedRateSelect.value) || 0.25;
+      while (manualPlaying && my === manualToken) {
+        const tA = baseA + ((performance.now() - wall0) / 1000) * rate;
+        if (tA >= (videoA.duration || 0)) break;
+        await seekTo(videoA, tA);
+        if (videoB.src && videoB.duration) {
+          const tB = startTimeB + Math.max(0, tA - startTimeA);
+          if (tB <= videoB.duration) await seekTo(videoB, tB);
+        }
+        await processCurrentFrame();
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      if (my === manualToken) manualPlaying = false;
+    }
+
+    function setMode(nextMode) {
+      activeMode = activeMode === nextMode ? "none" : nextMode;
+      pinModeBtn.classList.toggle("mode-active", activeMode === "pin");
+      calibBtn.classList.toggle("mode-active", activeMode === "calib");
+      canvasA.classList.toggle("picking", activeMode !== "none");
+
+      if (activeMode === "pin") {
+        statusNote.textContent = "定点ピンモード：画面をタップ/クリックしてピンを追加（追尾ONなら周辺を自動追尾します）。";
+      } else if (activeMode === "calib") {
+        calibPoints = [];
+        statusNote.textContent = `基準長モード（${refLengthCmInput.value} cm）：1点目をタップ/クリックしてください。`;
+        renderFrames();
+      } else {
+        statusNote.textContent = "通常モードに戻りました。";
+      }
+    }
+
+    fileInputA.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      videoA.pause();
+      wristTrail = [];
+      headReferenceX = null;
+      currentLandmarks = null;
+      latestWristPx = null;
+      prevWristSample = null;
+      currentSpeedKmh = null;
+      pins = [];
+      spanStart = null;
+      spanEnd = null;
+      startTimeA = 0;
+      if (videoA.dataset.url) URL.revokeObjectURL(videoA.dataset.url);
+      videoA.dataset.url = URL.createObjectURL(file);
+      videoA.muted = true;
+      videoA.src = videoA.dataset.url;
+      videoA.load();
+    });
+
+    fileInputB.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      videoB.pause();
+      startTimeB = 0;
+      if (videoB.dataset.url) URL.revokeObjectURL(videoB.dataset.url);
+      videoB.dataset.url = URL.createObjectURL(file);
+      videoB.muted = true;
+      videoB.src = videoB.dataset.url;
+      videoB.load();
+      statusNote.textContent = `動画B「${file.name}」を読み込みました。`;
+    });
+
+    videoA.addEventListener("loadedmetadata", () => {
+      const maxW = window.innerWidth < 900 ? 720 : 900; // スマホは処理負荷軽減
+      const scale = videoA.videoWidth > maxW ? maxW / videoA.videoWidth : 1;
+      canvasA.width = Math.round(videoA.videoWidth * scale);
+      canvasA.height = Math.round(videoA.videoHeight * scale);
+      applyPlaybackRate();
+      updateSeekBars();
+      primeVideo(videoA, () => { videoA.currentTime = 0; });
+    });
+
+    videoB.addEventListener("loadedmetadata", () => {
+      primeVideo(videoB, () => seekVideoBAndRender(startTimeB));
+    });
+
+    videoB.addEventListener("loadeddata", () => {
+      applyPlaybackRate();
+      updateSeekBars();
+      seekVideoBAndRender(startTimeB);
+    });
+
+    videoB.addEventListener("seeked", () => {
+      renderFrames();
+    });
+
+    videoA.addEventListener("seeked", async () => {
+      if (isSeekingA) isSeekingA = false;
+      if (manualPlaying) return;
+      if (pendingSeekA !== null) {
+        const t = pendingSeekA;
+        pendingSeekA = null;
+        if (Math.abs(videoA.currentTime - t) > 0.0005) { videoA.currentTime = t; return; }
+      }
+      if (videoB.src && videoB.duration && videoA.paused) {
+        const rel = Math.max(0, videoA.currentTime - startTimeA);
+        const targetB = Math.min(videoB.duration, startTimeB + rel);
+        seekVideoBAndRender(targetB);
+      }
+      await processCurrentFrame();
+    });
+
+    seekA.addEventListener("input", () => {
+      if (!videoA.src) return;
+      videoA.pause();
+      if (videoB.src) videoB.pause();
+      pendingSeekA = Number(seekA.value);
+      if (!videoA.seeking) { const t = pendingSeekA; pendingSeekA = null; videoA.currentTime = t; }
+    });
+
+    seekB.addEventListener("input", () => {
+      if (!videoB.src) return;
+      videoA.pause();
+      videoB.pause();
+      seekVideoBAndRender(Number(seekB.value));
+    });
+
+    setStartABtn.addEventListener("click", () => {
+      if (!videoA.src) return;
+      startTimeA = videoA.currentTime || 0;
+      updateMetrics();
+      statusNote.textContent = `動画Aの開始位置を ${startTimeA.toFixed(3)}s に設定しました。`;
+    });
+
+    setStartBBtn.addEventListener("click", () => {
+      if (!videoB.src) return;
+      startTimeB = videoB.currentTime || 0;
+      updateMetrics();
+      seekVideoBAndRender(startTimeB);
+      statusNote.textContent = `動画Bの開始位置を ${startTimeB.toFixed(3)}s に設定しました。`;
+    });
+
+    jumpStartBtn.addEventListener("click", () => {
+      videoA.pause();
+      if (videoB.src) videoB.pause();
+      if (videoA.src) videoA.currentTime = Math.min(videoA.duration || 0, startTimeA);
+      if (videoB.src) {
+        seekVideoBAndRender(startTimeB);
+      }
+      statusNote.textContent = `開始位置（A: ${startTimeA.toFixed(3)}s / B: ${startTimeB.toFixed(3)}s）へ移動しました。`;
+    });
+
+    playBtn.addEventListener("click", () => {
+      if (!videoA.src) return;
+      if (manualPlaying) { manualPlaying = false; return; }
+      applyPlaybackRate();
+      if (videoA.paused && isManualRate()) { startManualPlay(); return; }
+      if (videoA.paused) {
+        if (videoA.currentTime < startTimeA) {
+          videoA.currentTime = startTimeA;
+        }
+        if (videoB.src) {
+          const rel = Math.max(0, videoA.currentTime - startTimeA);
+          const targetB = Math.min(videoB.duration || 0, startTimeB + rel);
+          if (Math.abs(videoB.currentTime - targetB) > 0.005) {
+            videoB.currentTime = targetB;
+          }
+        }
+        videoA.play();
+        if (videoB.src) videoB.play().catch(() => {});
+        if (!syncTimer) {
+          syncTimer = setInterval(keepSyncDuringPlay, 120);
+        }
+        loopDuringPlay();
+      } else {
+        videoA.pause();
+        if (videoB.src) videoB.pause();
+      }
+    });
+
+    viewModeSelect.addEventListener("change", () => {
+      viewMode = viewModeSelect.value;
+      if (viewMode === "dual" && videoB.src && videoB.readyState < 2) {
+        seekVideoBAndRender(videoB.currentTime || startTimeB);
+      } else {
+        renderFrames();
+      }
+    });
+
+    speedRateSelect.addEventListener("change", () => {
+      const wasPlaying = manualPlaying || !videoA.paused;
+      if (wasPlaying) { videoA.pause(); if (videoB.src) videoB.pause(); }
+      applyPlaybackRate();
+      if (wasPlaying) setTimeout(() => playBtn.click(), 0);
+      statusNote.textContent = `再生速度を ${speedRateSelect.value}x に設定しました。`;
+    });
+
+    function stepFrame(direction) {
+      if (!videoA.src) return;
+      videoA.pause();
+      if (videoB.src) videoB.pause();
+      const fps = Math.max(1, Number(fpsInput.value) || 120);
+      const step = 1 / fps;
+      const target = Math.max(0, Math.min(videoA.duration || 0, videoA.currentTime + direction * step));
+      isSeekingA = true;
+      videoA.currentTime = target;
+    }
+
+    prevFrameBtn.addEventListener("click", () => stepFrame(-1));
+    nextFrameBtn.addEventListener("click", () => stepFrame(1));
+
+    overlayAlphaInput.addEventListener("input", () => {
+      const pct = Number(overlayAlphaInput.value);
+      overlayAlpha = pct / 100;
+      overlayAlphaVal.textContent = `${pct}%`;
+      renderFrames();
+    });
+
+    offsetXInput.addEventListener("input", () => {
+      offsetX = Number(offsetXInput.value);
+      offsetXVal.textContent = `${offsetX} px`;
+      renderFrames();
+    });
+
+    offsetYInput.addEventListener("input", () => {
+      offsetY = Number(offsetYInput.value);
+      offsetYVal.textContent = `${offsetY} px`;
+      renderFrames();
+    });
+
+    resetOverlayPosBtn.addEventListener("click", () => {
+      offsetX = 0;
+      offsetY = 0;
+      offsetXInput.value = 0;
+      offsetYInput.value = 0;
+      offsetXVal.textContent = "0 px";
+      offsetYVal.textContent = "0 px";
+      renderFrames();
+    });
+
+    pinModeBtn.addEventListener("click", () => setMode("pin"));
+
+    toggleTrackBtn.addEventListener("click", () => {
+      trackPins = !trackPins;
+      toggleTrackBtn.textContent = `部位追尾: ${trackPins ? "ON" : "OFF"}`;
+      toggleTrackBtn.classList.toggle("active", trackPins);
+      statusNote.textContent = trackPins ? "定点ピンの自動追尾をONにしました。" : "定点ピンの自動追尾をOFFにしました。";
+    });
+
+    calibBtn.addEventListener("click", () => setMode("calib"));
+
+    function getCanvasCoords(e, targetCanvas) {
+      const rect = targetCanvas.getBoundingClientRect();
+      const scaleX = targetCanvas.width / rect.width;
+      const scaleY = targetCanvas.height / rect.height;
+      return {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY
+      };
+    }
+
+    canvasA.addEventListener("pointerdown", (e) => {
+      const pt = getCanvasCoords(e, canvasA);
+
+      if (activeMode === "pin") {
+        const tpl = captureTemplatePatch(pt.x, pt.y, 18);
+        pins.push({
+          x: pt.x,
+          y: pt.y,
+          label: pins.length + 1,
+          trail: [{ x: pt.x, y: pt.y }],
+          template: tpl
+        });
+        statusNote.textContent = `定点ピン P${pins.length} を追加し、周辺パッチを記憶しました。`;
+        renderFrames();
+        return;
+      }
+
+      if (activeMode === "calib") {
+        calibPoints.push(pt);
+        if (calibPoints.length === 1) {
+          statusNote.textContent = "1点目を記録しました。続けて2点目をタップ/クリックしてください。";
+          renderFrames();
+        } else if (calibPoints.length === 2) {
+          recalcMetersPerPixel(true);
+          setMode("none");
+          renderFrames();
+        }
+        return;
+      }
+
+      // 通常モード時は既存ピンのドラッグ手動修正を許可
+      for (let i = pins.length - 1; i >= 0; i--) {
+        if (Math.hypot(pt.x - pins[i].x, pt.y - pins[i].y) <= 24) { // 指でも掴めるよう広めに
+          draggingPinIndex = i;
+          canvasA.setPointerCapture(e.pointerId);
+          break;
+        }
+      }
+    });
+
+    canvasA.addEventListener("pointermove", (e) => {
+      if (draggingPinIndex === null) return;
+      const pt = getCanvasCoords(e, canvasA);
+      const pin = pins[draggingPinIndex];
+      pin.x = pt.x;
+      pin.y = pt.y;
+      pin.trail.push({ x: pin.x, y: pin.y });
+      pin.template = captureTemplatePatch(pin.x, pin.y, 18);
+      renderFrames();
+    });
+
+    function releasePinDrag(e) {
+      if (draggingPinIndex !== null) {
+        draggingPinIndex = null;
+        if (e && canvasA.hasPointerCapture(e.pointerId)) {
+          canvasA.releasePointerCapture(e.pointerId);
+        }
+      }
+    }
+
+    canvasA.addEventListener("pointerup", releasePinDrag);
+    canvasA.addEventListener("pointercancel", releasePinDrag);
+
+    function handleRefLengthUpdate(notify) {
+      if (calibPoints.length === 2) {
+        recalcMetersPerPixel(notify);
+        renderFrames();
+      } else if (notify) {
+        statusNote.textContent = `基準長を ${refLengthCmInput.value} cm に設定しました。「基準長を設定」で2点を指定すると反映されます。`;
+      }
+    }
+
+    refLengthCmInput.addEventListener("input", () => handleRefLengthUpdate(false));
+    refLengthCmInput.addEventListener("change", () => handleRefLengthUpdate(true));
+
+    markStartBtn.addEventListener("click", () => {
+      if (!latestWristPx) {
+        statusNote.textContent = "手元位置がまだ検出されていません。骨格表示ONで動画を進めてお試しください。";
+        return;
+      }
+      spanStart = { x: latestWristPx.x, y: latestWristPx.y, time: videoA.currentTime || 0 };
+      statusNote.textContent = `区間始点(A)を ${spanStart.time.toFixed(3)}s に記録しました。`;
+      renderFrames();
+    });
+
+    markEndBtn.addEventListener("click", () => {
+      if (!latestWristPx) {
+        statusNote.textContent = "手元位置がまだ検出されていません。骨格表示ONで動画を進めてお試しください。";
+        return;
+      }
+      spanEnd = { x: latestWristPx.x, y: latestWristPx.y, time: videoA.currentTime || 0 };
+      statusNote.textContent = `区間終点(B)を ${spanEnd.time.toFixed(3)}s に記録しました。`;
+      renderFrames();
+    });
+
+    clearPinsSpanBtn.addEventListener("click", () => {
+      pins = [];
+      spanStart = null;
+      spanEnd = null;
+      statusNote.textContent = "定点ピンと区間(A→B)をクリアしました。";
+      renderFrames();
+    });
+
+    setHeadLineBtn.addEventListener("click", () => {
+      if (currentLandmarks && currentLandmarks[0]) {
+        headReferenceX = currentLandmarks[0].x * canvasA.width;
+        renderFrames();
+      }
+    });
+
+    clearTrailBtn.addEventListener("click", () => {
+      wristTrail = [];
+      for (const p of pins) {
+        p.trail = [{ x: p.x, y: p.y }];
+      }
+      prevWristSample = null;
+      currentSpeedKmh = null;
+      renderFrames();
+    });
+
+    togglePoseBtn.addEventListener("click", async () => {
+      showPose = !showPose;
+      togglePoseBtn.textContent = `骨格: ${showPose ? "ON" : "OFF"}`;
+      togglePoseBtn.classList.toggle("active", showPose);
+      await processCurrentFrame();
+    });
+  </script>
+</body>
+</html>
