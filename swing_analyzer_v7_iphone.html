@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="スイング解析" />
   <meta name="theme-color" content="#11161f" />
-  <title>スイング動作解析 試作v7 iPhone対応</title>
+  <title>スイング動作解析 v8 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -252,7 +252,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v7（iPhone対応）</h1>
+  <h1>野球スイング動作解析 v8</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -378,6 +378,17 @@
         ・<strong>同期再生：</strong>A/Bそれぞれの開始位置を設定してから「再生」を押すと、設定した開始位置から同期再生します。<br />
         ・<strong>部位追尾：</strong>ピン追加時の周辺画像を記憶して追尾し、黄色の軌跡を描きます。ズレたピンはドラッグで手動修正できます。
       </div>
+
+      <details class="hint" style="margin-top:12px">
+        <summary style="cursor:pointer;font-weight:bold;min-height:32px">利用上の注意・免責・ライセンス</summary>
+        <div style="margin-top:6px">
+          ・本ツールはスイングの動きを確認するための<strong>参考用</strong>です。速度・角度・距離は2D映像からの<strong>概算値</strong>で、正確性・精度は保証しません。医療・診断・ケガの予防を目的としたものではありません。<br />
+          ・動画は端末内で処理され、外部へ送信されません（骨格モデルとライブラリの読み込み時のみ通信します）。<br />
+          ・他の人が写った動画は、本人（未成年は保護者）の同意を得て使用してください。放送やプロ選手の動画など他者の著作物は、私的利用の範囲を超えて共有・公開しないでください。<br />
+          ・本ツールは個人および知人の個人利用を目的とした試作版です。再配布・商用利用はできません。<br />
+          ・使用ライブラリ：MediaPipe Pose（© Google, Apache License 2.0）。jsDelivr経由で読み込んでいます。
+        </div>
+      </details>
     </div>
   </div>
 
@@ -389,8 +400,8 @@
   <!-- 追尾パッチ比較用のオフスクリーンCanvas -->
   <canvas id="patchWorkCanvas" style="display: none;"></canvas>
 
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js"></script>
 
   <script>
     const fileInputA = document.getElementById("fileInputA");
@@ -494,7 +505,7 @@
     let poseFailed = false;
     try {
       pose = new Pose({
-        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`
       });
       pose.setOptions({
         modelComplexity: 1,
@@ -1461,6 +1472,36 @@
       togglePoseBtn.classList.toggle("active", showPose);
       await processCurrentFrame();
     });
+    // ---- 設定の保存・復元（端末内のlocalStorageのみ。使えない環境では無視） ----
+    const SETTINGS_KEY = "swingAnalyzerSettings.v1";
+    function saveSettings() {
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+          fps: fpsInput.value, ref: refLengthCmInput.value, speed: speedRateSelect.value,
+          view: viewModeSelect.value, alpha: overlayAlphaInput.value
+        }));
+      } catch (e) { /* 保存できなくても動作に影響なし */ }
+    }
+    function loadSettings() {
+      try {
+        const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
+        if (!s) return;
+        const has = (sel, v) => [...sel.options].some((o) => o.value === v);
+        if (Number(s.fps) >= 24 && Number(s.fps) <= 240) fpsInput.value = s.fps;
+        if (Number(s.ref) > 0 && Number(s.ref) <= 500) refLengthCmInput.value = s.ref;
+        if (has(speedRateSelect, s.speed)) speedRateSelect.value = s.speed;
+        if (has(viewModeSelect, s.view)) { viewModeSelect.value = s.view; viewMode = s.view; }
+        if (Number(s.alpha) >= 0 && Number(s.alpha) <= 100) {
+          overlayAlphaInput.value = s.alpha;
+          overlayAlpha = Number(s.alpha) / 100;
+          overlayAlphaVal.textContent = `${s.alpha}%`;
+        }
+      } catch (e) { /* 壊れた保存値は無視 */ }
+    }
+    [fpsInput, refLengthCmInput, speedRateSelect, viewModeSelect, overlayAlphaInput].forEach((el) => {
+      el.addEventListener("change", saveSettings);
+    });
+    loadSettings();
   </script>
 </body>
 </html>
