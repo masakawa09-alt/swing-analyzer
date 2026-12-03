@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v19 iPhone対応</title>
+  <title>スイング動作解析 v20 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -300,7 +300,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v19</h1>
+  <h1>野球スイング動作解析 v20</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -431,6 +431,7 @@
       <div class="metric"><span>頭基準線ズレ</span><span class="val" id="headShiftVal">-- px</span></div>
       <div class="metric"><span>B 左膝角度</span><span class="val" id="leftKneeBVal">--°</span></div>
       <div class="metric"><span>B 右膝角度</span><span class="val" id="rightKneeBVal">--°</span></div>
+      <div class="metric"><span>処理時間(ms)</span><span class="val" id="perfVal">--</span></div>
       <div class="metric"><span>B 定点ピン数</span><span class="val" id="pinCountBVal">0 点</span></div>
 
       <h2>定点ピン・追尾・区間（A→B）</h2>
@@ -555,6 +556,7 @@
     const leftKneeBVal = document.getElementById("leftKneeBVal");
     const rightKneeBVal = document.getElementById("rightKneeBVal");
     const pinCountBVal = document.getElementById("pinCountBVal");
+    const perfVal = document.getElementById("perfVal");
     const togglePoseBBtn = document.getElementById("togglePoseBBtn");
     const zoomTargetSelect = document.getElementById("zoomTargetSelect");
     const pinTargetSelect = document.getElementById("pinTargetSelect");
@@ -589,6 +591,8 @@
     let poseB = null, poseBFailed = false, poseBBusy = false, poseBQueued = false, poseBReady = false;
     const POSE_B_COMPLEXITY = 1;    // 重い場合は0（軽量モデル）にすると速くなる
     const viewA = { z: 1, x: 0, y: 0 }, viewB = { z: 1, x: 0, y: 0 }; // ズーム：z=倍率、x,y=表示範囲の左上（canvas座標）
+    const perf = { render: 0, track: 0, poseA: 0, poseB: 0 }; let perfShown = 0;
+    const perfAdd = (k, ms) => { perf[k] = perf[k] ? perf[k] * 0.9 + ms * 0.1 : ms; };
     let K = 1;                      // 描画時の拡大補正（線・点の太さを一定に保つ）
     let spanStart = null;
     let spanEnd = null;
@@ -700,7 +704,7 @@
       if (S.work.width !== canvasA.width) S.work.width = canvasA.width;
       if (S.work.height !== canvasA.height) S.work.height = canvasA.height;
       S.wctx.drawImage(S.video, 0, 0, canvasA.width, canvasA.height);
-      S.stamp = stamp;
+      S.stamp = stamp; S.win = null;
       return true;
     }
     videoA.addEventListener("loadedmetadata", () => { srcA.stamp = ""; });
@@ -732,31 +736,38 @@
       const minX = Math.max(0, Math.round(cx - tpl.ox - R)), maxX = Math.min(W - tpl.w, Math.round(cx - tpl.ox + R));
       const minY = Math.max(0, Math.round(cy - tpl.oy - R)), maxY = Math.min(H - tpl.h, Math.round(cy - tpl.oy + R));
       if (maxX < minX || maxY < minY) return null;
-      const ww = maxX - minX + tpl.w;
-      const win = grayOf(minX, minY, ww, maxY - minY + tpl.h);
-      const sadAt = (sx, sy, step) => {
-        let s = 0, n = 0;
+      const ww = maxX - minX + tpl.w, wh = maxY - minY + tpl.h;
+      const key = minX + "," + minY + "," + ww + "," + wh;
+      if (S.winKey !== key || !S.win) { S.win = grayOf(minX, minY, ww, wh); S.winKey = key; } // 2枚のテンプレートで探索窓を共有
+      const win = S.win, coarse = 2;
+      const cnt = (step) => Math.ceil(tpl.h / step) * Math.ceil(tpl.w / step);
+      const sadAt = (sx, sy, step, limit) => { // 合計が limit を超えたら途中で打ち切る
+        let s = 0;
         for (let py = 0; py < tpl.h; py += step) {
           const rc = (sy + py) * ww + sx, rt = py * tpl.w;
-          for (let px = 0; px < tpl.w; px += step) { s += Math.abs(win[rc + px] - tpl.g[rt + px]); n++; }
+          for (let px = 0; px < tpl.w; px += step) s += Math.abs(win[rc + px] - tpl.g[rt + px]);
+          if (s > limit) return Infinity;
         }
-        return s / n;
+        return s / cnt(step);
       };
-      let best = { cost: Infinity, sad: Infinity, sx: 0, sy: 0 };
+      let best;
       const scan = (x0, x1, y0, y1, step) => {
         best = { cost: Infinity, sad: Infinity, sx: 0, sy: 0 };
+        const n = cnt(step);
         for (let sy = y0; sy <= y1; sy += step) {
           for (let sx = x0; sx <= x1; sx += step) {
-            const s = sadAt(sx, sy, step);
             // 予測位置から遠い候補（背景の似た模様）をわずかに不利にする
-            const cost = s + 0.03 * Math.hypot(minX + sx + tpl.ox - cx, minY + sy + tpl.oy - cy);
-            if (cost < best.cost) best = { cost, sad: s, sx, sy };
+            const pen = 0.03 * Math.hypot(minX + sx + tpl.ox - cx, minY + sy + tpl.oy - cy);
+            const sad = sadAt(sx, sy, step, (best.cost - pen) * n);
+            if (sad === Infinity) continue;
+            const cost = sad + pen;
+            if (cost < best.cost) best = { cost, sad, sx, sy };
           }
         }
       };
-      scan(0, maxX - minX, 0, maxY - minY, 2);
+      scan(0, maxX - minX, 0, maxY - minY, coarse);
       const bx = best.sx, by = best.sy;
-      scan(Math.max(0, bx - 2), Math.min(maxX - minX, bx + 2), Math.max(0, by - 2), Math.min(maxY - minY, by + 2), 1);
+      scan(Math.max(0, bx - coarse), Math.min(maxX - minX, bx + coarse), Math.max(0, by - coarse), Math.min(maxY - minY, by + coarse), 1);
       return { x: minX + best.sx + tpl.ox, y: minY + best.sy + tpl.oy, sad: best.sad, cost: best.cost };
     }
     function manualKeys(pin) {
@@ -809,6 +820,10 @@
       pin.hist[f] = { x: pin.x, y: pin.y, lost: false };
     }
     function updateTrackedPins() {
+      const t0 = performance.now();
+      try { updateTrackedPinsCore(); } finally { if (S.pins.length) perfAdd("track", performance.now() - t0); }
+    }
+    function updateTrackedPinsCore() {
       if (S.pins.length === 0) return;
       const fps = Math.max(1, Number(fpsInput.value) || 120);
       const fi = currentFrameIndex();
@@ -901,7 +916,7 @@
       if (showPoseB && !poseBFailed && ensurePoseB()) {
         if (poseBBusy) { poseBQueued = true; return; }
         poseBBusy = true;
-        try { await poseB.send({ image: videoB }); }
+        try { const t0 = performance.now(); await poseB.send({ image: videoB }); perfAdd("poseB", performance.now() - t0); }
         catch (err) {
           console.error(err); poseBFailed = true; currentLandmarksB = null;
           statusNote.textContent = "動画Bの骨格解析でエラーが発生しました。再読み込みしてください。";
@@ -916,8 +931,14 @@
 
     // ---- ズーム表示：Canvas内で元動画から直接切り出す（拡大しても粗くならず、CSS拡大より軽い） ----
     function drawVideoView(ctx, video, v, ox, oy) {
-      const z = v.z;
-      ctx.drawImage(video, (-v.x + ox) * z, (-v.y + oy) * z, canvasA.width * z, canvasA.height * z);
+      const W = canvasA.width, H = canvasA.height, z = v.z;
+      const qx0 = v.x - ox, qy0 = v.y - oy;
+      const cx0 = Math.max(0, qx0), cy0 = Math.max(0, qy0);
+      const cx1 = Math.min(W, qx0 + W / z), cy1 = Math.min(H, qy0 + H / z);
+      if (cx1 <= cx0 || cy1 <= cy0) return;
+      const kx = video.videoWidth / W, ky = video.videoHeight / H;
+      ctx.drawImage(video, cx0 * kx, cy0 * ky, (cx1 - cx0) * kx, (cy1 - cy0) * ky,
+        (cx0 - qx0) * z, (cy0 - qy0) * z, (cx1 - cx0) * z, (cy1 - cy0) * z);
     }
     function drawWithView(ctx, D, v, ox, oy) {
       K = 1 / v.z;
@@ -1012,6 +1033,8 @@
       setText(startAVal, `${startTimeA.toFixed(3)} s`);
       setText(startBVal, `${startTimeB.toFixed(3)} s`);
       setText(pinCountBVal, `${pinsB.length} 点`);
+      const nowP = performance.now();
+      if (nowP - perfShown > 500) { perfShown = nowP; setText(perfVal, `描画${perf.render.toFixed(0)} 追尾${perf.track.toFixed(0)} 骨格A${perf.poseA.toFixed(0)} B${perf.poseB.toFixed(0)}`); }
       const lB = currentLandmarksB ? calcAngleDeg(currentLandmarksB[23], currentLandmarksB[25], currentLandmarksB[27]) : null;
       const rB = currentLandmarksB ? calcAngleDeg(currentLandmarksB[24], currentLandmarksB[26], currentLandmarksB[28]) : null;
       setText(leftKneeBVal, lB ? `${lB.toFixed(1)}°` : "--°");
@@ -1214,7 +1237,7 @@
     function renderFrames() {
       if (renderQueued) return;
       renderQueued = true;
-      requestAnimationFrame(() => { renderQueued = false; renderFramesNow(); });
+      requestAnimationFrame(() => { renderQueued = false; const t0 = performance.now(); renderFramesNow(); perfAdd("render", performance.now() - t0); });
     }
     function renderFramesNow() {
       updateSeekBars();
@@ -1270,7 +1293,9 @@
         if (poseBusy) { poseQueued = true; return; }
         poseBusy = true;
         try {
+          const t0 = performance.now();
           await pose.send({ image: videoA });
+          perfAdd("poseA", performance.now() - t0);
         } catch (err) {
           console.error(err);
           poseFailed = true;
@@ -1296,7 +1321,7 @@
       const elapsedA = Math.max(0, videoA.currentTime - startTimeA);
       const expectedB = Math.min(videoB.duration || Infinity, startTimeB + elapsedA);
       const drift = Math.abs(videoB.currentTime - expectedB);
-      if (drift > 0.08 && expectedB >= 0) {
+      if (drift > 0.12 && expectedB >= 0) {
         videoB.currentTime = expectedB;
       }
       if (videoB.paused && !videoB.ended && expectedB < (videoB.duration || 0)) {
@@ -1304,15 +1329,21 @@
       }
     }
 
+    let lastLoopT = -1;
     async function loopDuringPlay() {
       if (videoA.paused || videoA.ended) {
         clearInterval(syncTimer);
         syncTimer = null;
+        lastLoopT = -1;
         return;
       }
       keepSyncDuringPlay();
-      processFrameB(); // Bは待たない（処理中なら間引き）
-      await processCurrentFrame();
+      const tNow = videoA.currentTime;
+      if (tNow !== lastLoopT) { // 新しいコマのときだけ解析・描画（60Hz画面×30fps動画の二重処理を防ぐ）
+        lastLoopT = tNow;
+        processFrameB(); // Bは待たない（処理中なら間引き）
+        await processCurrentFrame();
+      }
       requestAnimationFrame(loopDuringPlay);
     }
 
@@ -1447,7 +1478,7 @@
     });
 
     videoA.addEventListener("loadedmetadata", () => {
-      const maxW = window.innerWidth < 900 ? 720 : 900; // スマホは処理負荷軽減
+      const maxW = Math.min(window.innerWidth, window.innerHeight) < 600 ? 720 : 900; // スマホは縦横どちらの向きでも処理負荷軽減
       const scale = videoA.videoWidth > maxW ? maxW / videoA.videoWidth : 1;
       canvasA.width = Math.round(videoA.videoWidth * scale);
       canvasA.height = Math.round(videoA.videoHeight * scale);
@@ -1546,7 +1577,7 @@
         videoA.play();
         if (videoB.src) videoB.play().catch(() => {});
         if (!syncTimer) {
-          syncTimer = setInterval(keepSyncDuringPlay, 120);
+          /* 同期補正は再生ループ内のみ（タイマー二重化を廃止） */
         }
         loopDuringPlay();
       } else {
@@ -1941,7 +1972,7 @@
       renderFrames();
     });
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v19";
+    const APP_VERSION = "v20";
     let lastCheck = 0, updateShown = false;
     async function checkUpdate() {
       if (updateShown || Date.now() - lastCheck < 15000) return;
