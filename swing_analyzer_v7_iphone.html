@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#11161f" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v10 iPhone対応</title>
+  <title>スイング動作解析 v11 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -251,10 +251,43 @@
       .range-box input[type="range"] { width: 110px; height: 30px; }
       .num-box input { font-size: 16px; }
     }
+    /* ===== v11：上部の半透明対策・ボタン配置・動画エリア拡大 ===== */
+    @media (display-mode: standalone) and (orientation: portrait) {
+      body { padding-top: calc(env(safe-area-inset-top) + 28px); }
+      /* ホーム画面アプリでは状態バーの下までぼかしが掛かるため、その範囲を背景色で塗り、内容をその下から始める */
+      body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: calc(env(safe-area-inset-top) + 22px); background: #11161f; z-index: 60; pointer-events: none; }
+      .stage { top: calc(env(safe-area-inset-top) + 22px) !important; }
+    }
+    @media (max-width: 900px) {
+      /* ボタンを6列グリッドで揃える：通常は2つ並び、数値入力3つは1行に並べる */
+      .toolbar { grid-template-columns: repeat(6, 1fr); gap: 8px; }
+      .toolbar > * { grid-column: span 3; box-sizing: border-box; width: 100%; min-height: 48px; margin: 0; }
+      .toolbar > label.btn, .toolbar > button, .toolbar > select { min-height: 48px; }
+      .toolbar select { font-size: 16px; text-align-last: center; }
+      .toolbar > .num-box { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; padding: 0 10px; background: #1b2330; border: 1px solid #2f3b52; border-radius: 8px; }
+      .toolbar > .num-box select { width: 100%; min-width: 0; min-height: 40px; }
+      .toolbar > .num-box:nth-of-type(n+2) { grid-column: span 2; grid-template-columns: 1fr; gap: 2px; padding: 4px 8px; min-height: 64px; }
+      .toolbar > .num-box:nth-of-type(n+2) span { font-size: 0.72rem; line-height: 1.1; }
+      .toolbar > .num-box input { width: 100%; min-width: 0; min-height: 36px; box-sizing: border-box; }
+    }
+    @media (max-width: 900px) and (orientation: portrait) {
+      /* 動画を画面いっぱいの幅にして、縦の上限も広げる */
+      .stage { margin-left: -12px; margin-right: -12px; border-radius: 0; border-left: 0; border-right: 0; --cmax: 52vh; }
+      .stage.dual-mode.stack { --cmax: 26vh; }
+    }
+    @media (max-width: 900px) and (orientation: landscape) {
+      /* 横向き：左に大きな動画、右に操作 */
+      body { display: grid; grid-template-columns: minmax(0, 1fr) 330px; column-gap: 12px; align-items: start; }
+      h1 { display: none; }
+      .stage { grid-column: 1; grid-row: 1 / span 3; --cmax: calc(100vh - 24px); top: 0; }
+      .seek-bar-box { grid-column: 2; grid-row: 1; }
+      .toolbar { grid-column: 2; grid-row: 2; }
+      .panel { grid-column: 2; grid-row: 3; }
+    }
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v10</h1>
+  <h1>野球スイング動作解析 v11</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -1411,6 +1444,30 @@
 
     calibBtn.addEventListener("click", () => setMode("calib"));
 
+    // ---- 拡大ルーペ：指で隠れる位置を見ながら調整し、指を離した位置で確定 ----
+    const loupe = document.createElement("canvas");
+    loupe.width = 112; loupe.height = 112;
+    loupe.style.cssText = "position:absolute;top:8px;left:8px;width:112px;height:112px;border:2px solid #ffbe0b;border-radius:50%;background:#000;pointer-events:none;z-index:5;display:none;";
+    stage.appendChild(loupe);
+    const loupeCtx = loupe.getContext("2d");
+    function showLoupe(pt) {
+      const z = 28; // 元画像の28px四方を約4倍で表示
+      loupeCtx.clearRect(0, 0, 112, 112);
+      loupeCtx.drawImage(canvasA, pt.x - z / 2, pt.y - z / 2, z, z, 0, 0, 112, 112);
+      loupeCtx.strokeStyle = "#ffbe0b";
+      loupeCtx.lineWidth = 1;
+      loupeCtx.beginPath();
+      loupeCtx.moveTo(56, 38); loupeCtx.lineTo(56, 74);
+      loupeCtx.moveTo(38, 56); loupeCtx.lineTo(74, 56);
+      loupeCtx.stroke();
+      const nearLeftTop = pt.x / canvasA.width < 0.4 && pt.y / canvasA.height < 0.5;
+      loupe.style.left = nearLeftTop ? "" : "8px";
+      loupe.style.right = nearLeftTop ? "8px" : "";
+      loupe.style.display = "block";
+    }
+    function hideLoupe() { loupe.style.display = "none"; }
+    let tapPending = null;
+
     function getCanvasCoords(e, targetCanvas) {
       const rect = targetCanvas.getBoundingClientRect();
       const scaleX = targetCanvas.width / rect.width;
@@ -1421,9 +1478,7 @@
       };
     }
 
-    canvasA.addEventListener("pointerdown", (e) => {
-      const pt = getCanvasCoords(e, canvasA);
-
+    function commitTap(pt) {
       if (activeMode === "pin") {
         const tpl = captureTemplatePatch(pt.x, pt.y);
         const f0 = currentFrameIndex();
@@ -1466,6 +1521,16 @@
         return;
       }
 
+    }
+
+    canvasA.addEventListener("pointerdown", (e) => {
+      const pt = getCanvasCoords(e, canvasA);
+      if (activeMode === "pin" || activeMode === "dot" || activeMode === "calib") {
+        tapPending = pt;
+        canvasA.setPointerCapture(e.pointerId);
+        showLoupe(pt);
+        return;
+      }
       // 通常モード時は既存ピンのドラッグ手動修正を許可
       for (let i = pins.length - 1; i >= 0; i--) {
         if (Math.hypot(pt.x - pins[i].x, pt.y - pins[i].y) <= 24) { // 指でも掴めるよう広めに
@@ -1477,8 +1542,10 @@
     });
 
     canvasA.addEventListener("pointermove", (e) => {
+      if (tapPending) { tapPending = getCanvasCoords(e, canvasA); showLoupe(tapPending); return; }
       if (draggingPinIndex === null) return;
       const pt = getCanvasCoords(e, canvasA);
+      showLoupe(pt);
       const pin = pins[draggingPinIndex];
       pin.x = pt.x;
       pin.y = pt.y;
@@ -1496,8 +1563,17 @@
       }
     }
 
-    canvasA.addEventListener("pointerup", releasePinDrag);
-    canvasA.addEventListener("pointercancel", releasePinDrag);
+    function endTap(e, commit) {
+      hideLoupe();
+      if (!tapPending) return false;
+      const pt = tapPending;
+      tapPending = null;
+      if (canvasA.hasPointerCapture(e.pointerId)) canvasA.releasePointerCapture(e.pointerId);
+      if (commit) commitTap(pt);
+      return true;
+    }
+    canvasA.addEventListener("pointerup", (e) => { if (!endTap(e, true)) releasePinDrag(e); });
+    canvasA.addEventListener("pointercancel", (e) => { if (!endTap(e, false)) releasePinDrag(e); });
 
     function handleRefLengthUpdate(notify) {
       if (calibPoints.length === 2) {
@@ -1563,7 +1639,7 @@
       await processCurrentFrame();
     });
     // ---- 更新チェック：新しい版があれば画面下に表示し、タップで読み込み直す ----
-    const APP_VERSION = "v10";
+    const APP_VERSION = "v11";
     (async function checkUpdate() {
       try {
         const res = await fetch(location.pathname + "?chk=" + Date.now(), { cache: "no-store" });
