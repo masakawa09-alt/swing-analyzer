@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#11161f" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v8 iPhone対応</title>
+  <title>スイング動作解析 v9 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -254,7 +254,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v8</h1>
+  <h1>野球スイング動作解析 v9</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -282,6 +282,7 @@
       </select>
     </div>
     <button id="pinModeBtn">定点ピンを追加</button>
+    <button id="dotModeBtn">先端を手動打点</button>
     <button id="toggleTrackBtn" class="active">部位追尾: ON</button>
     <button id="calibBtn">基準長を設定</button>
     <button id="setHeadLineBtn">頭基準線</button>
@@ -292,8 +293,12 @@
       <input type="number" id="refLengthCmInput" value="84.5" min="1" max="500" step="0.1" />
     </div>
     <div class="num-box">
-      <span>FPS:</span>
-      <input type="number" id="fpsInput" value="120" min="24" max="240" />
+      <span>動画FPS:</span>
+      <input type="number" id="fpsInput" value="30" min="24" max="240" />
+    </div>
+    <div class="num-box">
+      <span>撮影FPS:</span>
+      <input type="number" id="captureFpsInput" value="120" min="24" max="1000" />
     </div>
   </div>
 
@@ -426,6 +431,7 @@
     const viewModeSelect = document.getElementById("viewModeSelect");
     const speedRateSelect = document.getElementById("speedRateSelect");
     const pinModeBtn = document.getElementById("pinModeBtn");
+    const dotModeBtn = document.getElementById("dotModeBtn");
     const toggleTrackBtn = document.getElementById("toggleTrackBtn");
     const calibBtn = document.getElementById("calibBtn");
     const setHeadLineBtn = document.getElementById("setHeadLineBtn");
@@ -433,6 +439,7 @@
     const togglePoseBtn = document.getElementById("togglePoseBtn");
     const refLengthCmInput = document.getElementById("refLengthCmInput");
     const fpsInput = document.getElementById("fpsInput");
+    const captureFpsInput = document.getElementById("captureFpsInput");
 
     const seekA = document.getElementById("seekA");
     const seekB = document.getElementById("seekB");
@@ -582,7 +589,7 @@
         if (dt >= 0.001 && dt <= 0.5) {
           const distPx = Math.hypot(wristPx.x - prevWristSample.x, wristPx.y - prevWristSample.y);
           const distM = distPx * metersPerPixel;
-          currentSpeedKmh = (distM / dt) * 3.6;
+          currentSpeedKmh = (distM / (dt * timeScale())) * 3.6; // スロー動画は実時間に換算
         }
       }
       prevWristSample = { x: wristPx.x, y: wristPx.y, time: nowTime };
@@ -650,8 +657,32 @@
       scan(Math.max(0, bx - 2), Math.min(maxX - minX, bx + 2), Math.max(0, by - 2), Math.min(maxY - minY, by + 2), 1);
       return { x: minX + best.sx + tpl.ox, y: minY + best.sy + tpl.oy, sad: best.sad, cost: best.cost };
     }
+    function manualKeys(pin) {
+      return Object.keys(pin.hist).map(Number).filter((k) => pin.hist[k].manual).sort((a, b) => a - b);
+    }
+    function rebuildManualTrail(pin) {
+      pin.trail = manualKeys(pin).map((k) => ({ x: pin.hist[k].x, y: pin.hist[k].y })).slice(-240);
+    }
+    // 打点の間は直線補間、範囲外は端の点を保持
+    function manualPos(pin, fi) {
+      const ks = manualKeys(pin);
+      if (!ks.length) return null;
+      if (fi <= ks[0]) return pin.hist[ks[0]];
+      if (fi >= ks[ks.length - 1]) return pin.hist[ks[ks.length - 1]];
+      let i = 0;
+      while (ks[i + 1] < fi) i++;
+      const a = pin.hist[ks[i]], b = pin.hist[ks[i + 1]];
+      const r = (fi - ks[i]) / (ks[i + 1] - ks[i]);
+      return { x: a.x + (b.x - a.x) * r, y: a.y + (b.y - a.y) * r };
+    }
+    // スロー動画の実時間換算（動画30fps・撮影120fpsなら、動画の1秒＝実時間0.25秒）
+    function timeScale() {
+      const v = Number(fpsInput.value) || 30, c = Number(captureFpsInput.value) || v;
+      return Math.max(0.01, Math.min(1, v / c));
+    }
     function resetPinAt(pin) {
       const f = currentFrameIndex();
+      if (pin.manual) { pin.hist[f] = { x: pin.x, y: pin.y, lost: false, manual: true }; rebuildManualTrail(pin); return; }
       const t = captureTemplatePatch(pin.x, pin.y);
       if (t) { pin.template = t; pin.recent = t; }
       pin.vx = 0; pin.vy = 0; pin.lost = false; pin.lostCount = 0; pin.notified = false; pin.lastFrame = f;
@@ -659,11 +690,11 @@
       pin.hist[f] = { x: pin.x, y: pin.y, lost: false };
     }
     function updateTrackedPins() {
-      if (!trackPins || pins.length === 0) return;
-      if (!syncPatchSource()) return;
+      if (pins.length === 0) return;
       const fps = Math.max(1, Number(fpsInput.value) || 120);
       const fi = currentFrameIndex();
       const maxGap = Math.max(4, Math.round(0.12 * fps));
+      let patchReady = false;
       const flagLost = (pin) => {
         pin.lost = true;
         if (!pin.notified) {
@@ -672,7 +703,14 @@
         }
       };
       for (const pin of pins) {
-        if (!pin.template) continue;
+        if (pin.manual) {
+          const mp = manualPos(pin, fi);
+          if (mp) { pin.x = mp.x; pin.y = mp.y; }
+          pin.lost = false;
+          continue;
+        }
+        if (!trackPins || !pin.template) continue;
+        if (!patchReady) { patchReady = syncPatchSource(); if (!patchReady) continue; }
         const saved = pin.hist[fi];
         if (saved) { pin.x = saved.x; pin.y = saved.y; pin.lost = saved.lost; continue; } // 通過済みコマは履歴から再現
         const gap = fi - pin.lastFrame;
@@ -1143,10 +1181,13 @@
       activeMode = activeMode === nextMode ? "none" : nextMode;
       pinModeBtn.classList.toggle("mode-active", activeMode === "pin");
       calibBtn.classList.toggle("mode-active", activeMode === "calib");
+      dotModeBtn.classList.toggle("mode-active", activeMode === "dot");
       canvasA.classList.toggle("picking", activeMode !== "none");
 
       if (activeMode === "pin") {
         statusNote.textContent = "定点ピンモード：画面をタップ/クリックしてピンを追加（追尾ONなら周辺を自動追尾します）。";
+      } else if (activeMode === "dot") {
+        statusNote.textContent = "手動打点モード：バット先端をタップすると記録して1コマ進みます。繰り返すと軌跡になり、打点の間は直線で補間します（見えないコマは推測位置でOK）。";
       } else if (activeMode === "calib") {
         calibPoints = [];
         statusNote.textContent = `基準長モード（${refLengthCmInput.value} cm）：1点目をタップ/クリックしてください。`;
@@ -1359,6 +1400,7 @@
     });
 
     pinModeBtn.addEventListener("click", () => setMode("pin"));
+    dotModeBtn.addEventListener("click", () => setMode("dot"));
 
     toggleTrackBtn.addEventListener("click", () => {
       trackPins = !trackPins;
@@ -1392,6 +1434,22 @@
         });
         statusNote.textContent = `定点ピン P${pins.length} を追加しました。バット先端など速い部位は、0.25x以下かコマ送りで追尾すると安定します。`;
         renderFrames();
+        return;
+      }
+
+      if (activeMode === "dot") {
+        const f = currentFrameIndex();
+        let pin = pins.find((q) => q.manual);
+        if (!pin) {
+          pin = { x: pt.x, y: pt.y, label: pins.length + 1, trail: [], template: null, manual: true,
+                  vx: 0, vy: 0, lost: false, lostCount: 0, notified: false, lastFrame: f, hist: {} };
+          pins.push(pin);
+        }
+        pin.x = pt.x; pin.y = pt.y;
+        pin.hist[f] = { x: pt.x, y: pt.y, lost: false, manual: true };
+        rebuildManualTrail(pin);
+        statusNote.textContent = `P${pin.label} 打点 ${Object.keys(pin.hist).length}点目（${f}コマ目）。次のコマへ進みます。`;
+        stepFrame(1);
         return;
       }
 
@@ -1505,11 +1563,11 @@
       await processCurrentFrame();
     });
     // ---- 設定の保存・復元（端末内のlocalStorageのみ。使えない環境では無視） ----
-    const SETTINGS_KEY = "swingAnalyzerSettings.v1";
+    const SETTINGS_KEY = "swingAnalyzerSettings.v2";
     function saveSettings() {
       try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify({
-          fps: fpsInput.value, ref: refLengthCmInput.value, speed: speedRateSelect.value,
+          fps: fpsInput.value, cap: captureFpsInput.value, ref: refLengthCmInput.value, speed: speedRateSelect.value,
           view: viewModeSelect.value, alpha: overlayAlphaInput.value
         }));
       } catch (e) { /* 保存できなくても動作に影響なし */ }
@@ -1520,6 +1578,7 @@
         if (!s) return;
         const has = (sel, v) => [...sel.options].some((o) => o.value === v);
         if (Number(s.fps) >= 24 && Number(s.fps) <= 240) fpsInput.value = s.fps;
+        if (Number(s.cap) >= 24 && Number(s.cap) <= 1000) captureFpsInput.value = s.cap;
         if (Number(s.ref) > 0 && Number(s.ref) <= 500) refLengthCmInput.value = s.ref;
         if (has(speedRateSelect, s.speed)) speedRateSelect.value = s.speed;
         if (has(viewModeSelect, s.view)) { viewModeSelect.value = s.view; viewMode = s.view; }
@@ -1530,7 +1589,7 @@
         }
       } catch (e) { /* 壊れた保存値は無視 */ }
     }
-    [fpsInput, refLengthCmInput, speedRateSelect, viewModeSelect, overlayAlphaInput].forEach((el) => {
+    [fpsInput, captureFpsInput, refLengthCmInput, speedRateSelect, viewModeSelect, overlayAlphaInput].forEach((el) => {
       el.addEventListener("change", saveSettings);
     });
     loadSettings();
