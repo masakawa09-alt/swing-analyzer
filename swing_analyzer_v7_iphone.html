@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v16 iPhone対応</title>
+  <title>スイング動作解析 v17 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -264,7 +264,11 @@
       .toolbar { grid-template-columns: repeat(6, 1fr); gap: 8px; }
       .toolbar > * { grid-column: span 3; box-sizing: border-box; width: 100%; min-height: 48px; margin: 0; }
       .toolbar > label.btn, .toolbar > button, .toolbar > select { min-height: 48px; }
-      .toolbar select { font-size: 16px; text-align-last: center; }
+      .toolbar > select {
+        -webkit-appearance: none; appearance: none; height: 48px; font-size: 16px; text-align-last: center; padding: 0 28px 0 12px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23eef2f7' stroke-width='2'/%3E%3C/svg%3E");
+        background-repeat: no-repeat; background-position: right 12px center; background-size: 12px 8px;
+      }
       .toolbar > .num-box { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; padding: 0 10px; background: #1b2330; border: 1px solid #2f3b52; border-radius: 8px; }
       .toolbar > .num-box select { width: 100%; min-width: 0; min-height: 40px; }
       .toolbar > .num-box:nth-of-type(n+2) { grid-column: span 2; grid-template-columns: 1fr; gap: 2px; padding: 4px 8px; min-height: 64px; }
@@ -296,7 +300,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v16</h1>
+  <h1>野球スイング動作解析 v17</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -1744,7 +1748,7 @@
       await processCurrentFrame();
     });
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v16";
+    const APP_VERSION = "v17";
     let lastCheck = 0, updateShown = false;
     async function checkUpdate() {
       if (updateShown || Date.now() - lastCheck < 15000) return;
