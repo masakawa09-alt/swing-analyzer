@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v13 iPhone対応</title>
+  <title>スイング動作解析 v14 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -288,7 +288,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v13</h1>
+  <h1>野球スイング動作解析 v14</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -445,6 +445,15 @@
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js"></script>
 
   <script>
+    /* 目次（Ctrl+F用）：
+       - 部位追尾 v9：速度予測・探索範囲の自動拡大・2枚のテンプレート・コマ履歴
+       - iPhone対応ヘルパー
+       - 拡大ルーペ：指で隠れる位置を見ながら調整し、指を離した位置で確定
+       - ピンチ拡大：縦横比は保ったまま拡大し、動画エリアの縦も伸ばす（重ね合わせ表示のみ）
+       - 更新チェック：新しい版があれば画面下に表示し、タップで読み込み直す
+       - 設定の保存・復元（端末内のlocalStorageのみ。使えない環境では無視）
+       主な関数: renderFrames / processCurrentFrame / updateTrackedPins / commitTap / stepFrame / setMode / updateMetrics */
+
     const fileInputA = document.getElementById("fileInputA");
     const fileInputB = document.getElementById("fileInputB");
     const videoA = document.getElementById("videoA");
@@ -630,13 +639,18 @@
     }
 
     // 現在の動画AフレームをオフスクリーンCanvasに展開してパッチ取得・追尾を行う
+    let patchStamp = "";
     function syncPatchSource() {
       if (!videoA.videoWidth || !canvasA.width || !canvasA.height) return false;
+      const stamp = `${videoA.currentTime}|${canvasA.width}x${canvasA.height}`;
+      if (stamp === patchStamp) return true; // 同じコマならコピー済み
       if (patchWorkCanvas.width !== canvasA.width) patchWorkCanvas.width = canvasA.width;
       if (patchWorkCanvas.height !== canvasA.height) patchWorkCanvas.height = canvasA.height;
       patchWorkCtx.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
+      patchStamp = stamp;
       return true;
     }
+    videoA.addEventListener("loadedmetadata", () => { patchStamp = ""; });
 
     // ---- 部位追尾 v9：速度予測・探索範囲の自動拡大・2枚のテンプレート・コマ履歴 ----
     const TPL_HALF = 16;
@@ -832,72 +846,74 @@
       return (Math.acos(cosVal) * 180) / Math.PI;
     }
 
+    function setText(el, v) { if (el._t !== v) { el._t = v; el.textContent = v; } }
+    function setMax(el, v) { if (el._m !== v) { el._m = v; el.max = v; } }
     function updateSeekBars() {
       const durA = videoA.duration || 0;
       const curA = videoA.currentTime || 0;
-      seekA.max = durA > 0 ? durA : 100;
-      if (!scrubbing) seekA.value = curA;
-      seekATxt.textContent = `${curA.toFixed(3)} / ${durA.toFixed(3)}s`;
+      setMax(seekA, durA > 0 ? durA : 100);
+      if (!scrubbing && seekA._v !== curA) { seekA._v = curA; seekA.value = curA; }
+      setText(seekATxt, `${curA.toFixed(3)} / ${durA.toFixed(3)}s`);
 
       const durB = videoB.duration || 0;
       const curB = videoB.currentTime || 0;
-      seekB.max = durB > 0 ? durB : 100;
-      if (!scrubbing) seekB.value = curB;
-      seekBTxt.textContent = `${curB.toFixed(3)} / ${durB.toFixed(3)}s`;
+      setMax(seekB, durB > 0 ? durB : 100);
+      if (!scrubbing && seekB._v !== curB) { seekB._v = curB; seekB.value = curB; }
+      setText(seekBTxt, `${curB.toFixed(3)} / ${durB.toFixed(3)}s`);
     }
 
     function updateMetrics() {
       const fps = Math.max(1, Number(fpsInput.value) || 120);
       const t = videoA.currentTime || 0;
-      timeVal.textContent = `${t.toFixed(3)} s`;
-      frameVal.textContent = `${Math.round(t * fps)}`;
-      startAVal.textContent = `${startTimeA.toFixed(3)} s`;
-      startBVal.textContent = `${startTimeB.toFixed(3)} s`;
+      setText(timeVal, `${t.toFixed(3)} s`);
+      setText(frameVal, `${Math.round(t * fps)}`);
+      setText(startAVal, `${startTimeA.toFixed(3)} s`);
+      setText(startBVal, `${startTimeB.toFixed(3)} s`);
 
       if (metersPerPixel === null) {
-        scaleVal.textContent = "未設定";
-        speedVal.textContent = "-- km/h";
+        setText(scaleVal, "未設定");
+        setText(speedVal, "-- km/h");
       } else {
-        scaleVal.textContent = `${(metersPerPixel * 1000).toFixed(2)} mm/px`;
-        speedVal.textContent = currentSpeedKmh !== null ? `${currentSpeedKmh.toFixed(1)} km/h` : "-- km/h";
+        setText(scaleVal, `${(metersPerPixel * 1000).toFixed(2)} mm/px`);
+        setText(speedVal, currentSpeedKmh !== null ? `${currentSpeedKmh.toFixed(1)} km/h` : "-- km/h");
       }
 
-      pinCountVal.textContent = `${pins.length} 点`;
+      setText(pinCountVal, `${pins.length} 点`);
       if (pins.length > 0 && latestWristPx) {
         const lastPin = pins[pins.length - 1];
         const d = Math.hypot(latestWristPx.x - lastPin.x, latestWristPx.y - lastPin.y);
-        pinToWristVal.textContent = formatDistance(d);
+        setText(pinToWristVal, formatDistance(d));
       } else {
-        pinToWristVal.textContent = "--";
+        setText(pinToWristVal, "--");
       }
 
       if (spanStart && spanEnd) {
         const d = Math.hypot(spanEnd.x - spanStart.x, spanEnd.y - spanStart.y);
-        spanDistVal.textContent = formatDistance(d);
+        setText(spanDistVal, formatDistance(d));
       } else {
-        spanDistVal.textContent = "--";
+        setText(spanDistVal, "--");
       }
 
       if (!currentLandmarks) {
-        leftKneeVal.textContent = "--°";
-        rightKneeVal.textContent = "--°";
-        headShiftVal.textContent = "-- px";
+        setText(leftKneeVal, "--°");
+        setText(rightKneeVal, "--°");
+        setText(headShiftVal, "-- px");
         return;
       }
 
       const lAngle = calcAngleDeg(currentLandmarks[23], currentLandmarks[25], currentLandmarks[27]);
       const rAngle = calcAngleDeg(currentLandmarks[24], currentLandmarks[26], currentLandmarks[28]);
 
-      leftKneeVal.textContent = lAngle ? `${lAngle.toFixed(1)}°` : "--°";
-      rightKneeVal.textContent = rAngle ? `${rAngle.toFixed(1)}°` : "--°";
+      setText(leftKneeVal, lAngle ? `${lAngle.toFixed(1)}°` : "--°");
+      setText(rightKneeVal, rAngle ? `${rAngle.toFixed(1)}°` : "--°");
 
       const nose = currentLandmarks[0];
       if (nose && headReferenceX !== null) {
         const noseX = nose.x * canvasA.width;
         const diff = noseX - headReferenceX;
-        headShiftVal.textContent = `${diff >= 0 ? "+" : ""}${Math.round(diff)} px`;
+        setText(headShiftVal, `${diff >= 0 ? "+" : ""}${Math.round(diff)} px`);
       } else {
-        headShiftVal.textContent = "-- px";
+        setText(headShiftVal, "-- px");
       }
     }
 
@@ -1042,7 +1058,14 @@
       }
     }
 
+    const portraitPhoneMQ = window.matchMedia("(max-width: 760px) and (orientation: portrait)");
+    let renderQueued = false;
     function renderFrames() {
+      if (renderQueued) return;
+      renderQueued = true;
+      requestAnimationFrame(() => { renderQueued = false; renderFramesNow(); });
+    }
+    function renderFramesNow() {
       updateSeekBars();
       if (!videoA.videoWidth || !videoA.videoHeight) return;
 
@@ -1052,7 +1075,7 @@
         if (canvasB.width !== canvasA.width) canvasB.width = canvasA.width;
         if (canvasB.height !== canvasA.height) canvasB.height = canvasA.height;
         // 横長動画×縦持ちスマホのときだけ上下に並べる（縦動画は左右2画面）
-        stage.classList.toggle("stack", videoA.videoWidth > videoA.videoHeight && window.matchMedia("(max-width: 760px) and (orientation: portrait)").matches);
+        stage.classList.toggle("stack", videoA.videoWidth > videoA.videoHeight && portraitPhoneMQ.matches);
 
         ctxA.clearRect(0, 0, canvasA.width, canvasA.height);
         ctxA.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
@@ -1713,7 +1736,7 @@
       await processCurrentFrame();
     });
     // ---- 更新チェック：新しい版があれば画面下に表示し、タップで読み込み直す ----
-    const APP_VERSION = "v13";
+    const APP_VERSION = "v14";
     (async function checkUpdate() {
       try {
         const res = await fetch(location.pathname + "?chk=" + Date.now(), { cache: "no-store" });
