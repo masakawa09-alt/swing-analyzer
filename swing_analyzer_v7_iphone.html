@@ -597,81 +597,112 @@
       return true;
     }
 
-    function captureTemplatePatch(cx, cy, halfSize = 18) {
+    // ---- 部位追尾 v9：速度予測・探索範囲の自動拡大・2枚のテンプレート・コマ履歴 ----
+    const TPL_HALF = 16;
+    function currentFrameIndex() {
+      return Math.round((videoA.currentTime || 0) * Math.max(1, Number(fpsInput.value) || 120));
+    }
+    function grayOf(x0, y0, w, h) {
+      const d = patchWorkCtx.getImageData(x0, y0, w, h).data;
+      const g = new Uint8Array(w * h);
+      for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (d[j] + d[j + 1] + d[j + 2]) / 3;
+      return g;
+    }
+    function captureTemplatePatch(cx, cy, halfSize = TPL_HALF) {
       if (!syncPatchSource()) return null;
       const x0 = Math.max(0, Math.round(cx - halfSize));
       const y0 = Math.max(0, Math.round(cy - halfSize));
       const w = Math.min(patchWorkCanvas.width - x0, halfSize * 2);
       const h = Math.min(patchWorkCanvas.height - y0, halfSize * 2);
       if (w < 8 || h < 8) return null;
-      return {
-        imageData: patchWorkCtx.getImageData(x0, y0, w, h),
-        offsetX: cx - x0,
-        offsetY: cy - y0,
-        w,
-        h
-      };
+      return { g: grayOf(x0, y0, w, h), w, h, ox: cx - x0, oy: cy - y0 };
     }
-
+    // 予測位置(cx,cy)の周囲Rピクセルを粗く(2px刻み)→細かく(1px刻み)探索
+    function trackWithTemplate(tpl, cx, cy, R) {
+      const W = patchWorkCanvas.width, H = patchWorkCanvas.height;
+      const minX = Math.max(0, Math.round(cx - tpl.ox - R)), maxX = Math.min(W - tpl.w, Math.round(cx - tpl.ox + R));
+      const minY = Math.max(0, Math.round(cy - tpl.oy - R)), maxY = Math.min(H - tpl.h, Math.round(cy - tpl.oy + R));
+      if (maxX < minX || maxY < minY) return null;
+      const ww = maxX - minX + tpl.w;
+      const win = grayOf(minX, minY, ww, maxY - minY + tpl.h);
+      const sadAt = (sx, sy, step) => {
+        let s = 0, n = 0;
+        for (let py = 0; py < tpl.h; py += step) {
+          const rc = (sy + py) * ww + sx, rt = py * tpl.w;
+          for (let px = 0; px < tpl.w; px += step) { s += Math.abs(win[rc + px] - tpl.g[rt + px]); n++; }
+        }
+        return s / n;
+      };
+      let best = { cost: Infinity, sad: Infinity, sx: 0, sy: 0 };
+      const scan = (x0, x1, y0, y1, step) => {
+        best = { cost: Infinity, sad: Infinity, sx: 0, sy: 0 };
+        for (let sy = y0; sy <= y1; sy += step) {
+          for (let sx = x0; sx <= x1; sx += step) {
+            const s = sadAt(sx, sy, step);
+            // 予測位置から遠い候補（背景の似た模様）をわずかに不利にする
+            const cost = s + 0.03 * Math.hypot(minX + sx + tpl.ox - cx, minY + sy + tpl.oy - cy);
+            if (cost < best.cost) best = { cost, sad: s, sx, sy };
+          }
+        }
+      };
+      scan(0, maxX - minX, 0, maxY - minY, 2);
+      const bx = best.sx, by = best.sy;
+      scan(Math.max(0, bx - 2), Math.min(maxX - minX, bx + 2), Math.max(0, by - 2), Math.min(maxY - minY, by + 2), 1);
+      return { x: minX + best.sx + tpl.ox, y: minY + best.sy + tpl.oy, sad: best.sad, cost: best.cost };
+    }
+    function resetPinAt(pin) {
+      const f = currentFrameIndex();
+      const t = captureTemplatePatch(pin.x, pin.y);
+      if (t) { pin.template = t; pin.recent = t; }
+      pin.vx = 0; pin.vy = 0; pin.lost = false; pin.lostCount = 0; pin.notified = false; pin.lastFrame = f;
+      for (const k of Object.keys(pin.hist)) if (Number(k) > f) delete pin.hist[k]; // 修正以降のコマは再追尾
+      pin.hist[f] = { x: pin.x, y: pin.y, lost: false };
+    }
     function updateTrackedPins() {
       if (!trackPins || pins.length === 0) return;
       if (!syncPatchSource()) return;
-
-      const searchRadius = 26;
-      const step = 2;
-
+      const fps = Math.max(1, Number(fpsInput.value) || 120);
+      const fi = currentFrameIndex();
+      const maxGap = Math.max(4, Math.round(0.12 * fps));
+      const flagLost = (pin) => {
+        pin.lost = true;
+        if (!pin.notified) {
+          pin.notified = true;
+          statusNote.textContent = `P${pin.label} を見失いました（赤表示）。ドラッグで位置を直すと、以降を再追尾します。バット先端は 0.25x以下かコマ送りが安定します。`;
+        }
+      };
       for (const pin of pins) {
         if (!pin.template) continue;
-        const { imageData: tpl, offsetX: ox, offsetY: oy, w, h } = pin.template;
-        const tplData = tpl.data;
-
-        const minTopLeftX = Math.max(0, Math.round(pin.x - ox - searchRadius));
-        const maxTopLeftX = Math.min(patchWorkCanvas.width - w, Math.round(pin.x - ox + searchRadius));
-        const minTopLeftY = Math.max(0, Math.round(pin.y - oy - searchRadius));
-        const maxTopLeftY = Math.min(patchWorkCanvas.height - h, Math.round(pin.y - oy + searchRadius));
-
-        if (maxTopLeftX < minTopLeftX || maxTopLeftY < minTopLeftY) continue;
-
-        const searchW = maxTopLeftX - minTopLeftX + w;
-        const searchH = maxTopLeftY - minTopLeftY + h;
-        const candData = patchWorkCtx.getImageData(minTopLeftX, minTopLeftY, searchW, searchH).data;
-
-        let bestSad = Infinity;
-        let bestX = pin.x;
-        let bestY = pin.y;
-
-        for (let sy = 0; sy <= maxTopLeftY - minTopLeftY; sy += step) {
-          for (let sx = 0; sx <= maxTopLeftX - minTopLeftX; sx += step) {
-            let sad = 0;
-            let count = 0;
-            for (let py = 0; py < h; py += 2) {
-              const rowCand = (sy + py) * searchW * 4;
-              const rowTpl = py * w * 4;
-              for (let px = 0; px < w; px += 2) {
-                const ic = rowCand + (sx + px) * 4;
-                const it = rowTpl + px * 4;
-                const grayCand = (candData[ic] + candData[ic + 1] + candData[ic + 2]) / 3;
-                const grayTpl = (tplData[it] + tplData[it + 1] + tplData[it + 2]) / 3;
-                sad += Math.abs(grayCand - grayTpl);
-                count++;
-              }
-            }
-            const avgSad = count > 0 ? sad / count : Infinity;
-            if (avgSad < bestSad) {
-              bestSad = avgSad;
-              bestX = minTopLeftX + sx + ox;
-              bestY = minTopLeftY + sy + oy;
-            }
-          }
+        const saved = pin.hist[fi];
+        if (saved) { pin.x = saved.x; pin.y = saved.y; pin.lost = saved.lost; continue; } // 通過済みコマは履歴から再現
+        const gap = fi - pin.lastFrame;
+        if (gap === 0) continue;
+        if (Math.abs(gap) > maxGap) { flagLost(pin); continue; } // 大きなジャンプ（シーク）では追尾しない
+        const px = pin.x + pin.vx * gap, py = pin.y + pin.vy * gap;
+        const sp = Math.hypot(pin.vx, pin.vy);
+        const R = Math.min(160, 30 + sp * Math.abs(gap) * 0.7 + 10 * Math.abs(gap) + 20 * pin.lostCount);
+        let best = null;
+        for (const t of [pin.recent, pin.template]) {
+          if (!t) continue;
+          const r = trackWithTemplate(t, px, py, R);
+          if (r && (!best || r.cost < best.cost)) best = r;
         }
-
-        const moved = Math.hypot(bestX - pin.x, bestY - pin.y);
-        if (moved > 0.5 && moved <= searchRadius * 1.4 && bestSad < 65) {
-          pin.x = bestX;
-          pin.y = bestY;
+        if (best && best.sad < 55) {
+          const vx = (best.x - pin.x) / gap, vy = (best.y - pin.y) / gap;
+          pin.vx = 0.5 * pin.vx + 0.5 * vx;
+          pin.vy = 0.5 * pin.vy + 0.5 * vy;
+          pin.x = best.x; pin.y = best.y;
+          pin.lost = false; pin.lostCount = 0; pin.notified = false;
+          if (best.sad < 35) { const t = captureTemplatePatch(pin.x, pin.y); if (t) pin.recent = t; }
           pin.trail.push({ x: pin.x, y: pin.y });
           if (pin.trail.length > 240) pin.trail.shift();
+        } else {
+          pin.lostCount++;
+          if (pin.lostCount <= 2) { pin.x = px; pin.y = py; } // 2コマまでは予測位置で惰行
+          flagLost(pin);
         }
+        pin.lastFrame = fi;
+        pin.hist[fi] = { x: pin.x, y: pin.y, lost: pin.lost };
       }
     }
 
@@ -900,7 +931,7 @@
           ctx.stroke();
         }
         ctx.strokeStyle = "#ffffff";
-        ctx.fillStyle = "#ffbe0b";
+        ctx.fillStyle = p.lost ? "#ff595e" : "#ffbe0b";
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
@@ -908,7 +939,7 @@
         ctx.stroke();
         ctx.fillStyle = "#fff";
         ctx.font = "bold 13px sans-serif";
-        ctx.fillText(`P${p.label}`, p.x + 10, p.y - 6);
+        ctx.fillText(`P${p.label}${p.lost ? " 要確認" : ""}`, p.x + 10, p.y - 6);
         ctx.restore();
       }
 
@@ -1352,15 +1383,14 @@
       const pt = getCanvasCoords(e, canvasA);
 
       if (activeMode === "pin") {
-        const tpl = captureTemplatePatch(pt.x, pt.y, 18);
+        const tpl = captureTemplatePatch(pt.x, pt.y);
+        const f0 = currentFrameIndex();
         pins.push({
-          x: pt.x,
-          y: pt.y,
-          label: pins.length + 1,
-          trail: [{ x: pt.x, y: pt.y }],
-          template: tpl
+          x: pt.x, y: pt.y, label: pins.length + 1, trail: [{ x: pt.x, y: pt.y }],
+          template: tpl, recent: tpl, vx: 0, vy: 0, lost: false, lostCount: 0, notified: false,
+          lastFrame: f0, hist: { [f0]: { x: pt.x, y: pt.y, lost: false } }
         });
-        statusNote.textContent = `定点ピン P${pins.length} を追加し、周辺パッチを記憶しました。`;
+        statusNote.textContent = `定点ピン P${pins.length} を追加しました。バット先端など速い部位は、0.25x以下かコマ送りで追尾すると安定します。`;
         renderFrames();
         return;
       }
@@ -1395,7 +1425,7 @@
       pin.x = pt.x;
       pin.y = pt.y;
       pin.trail.push({ x: pin.x, y: pin.y });
-      pin.template = captureTemplatePatch(pin.x, pin.y, 18);
+      resetPinAt(pin);
       renderFrames();
     });
 
