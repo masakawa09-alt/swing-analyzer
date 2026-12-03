@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v19 iPhone対応</title>
+  <title>スイング動作解析 v20 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -122,6 +122,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      touch-action: none;
     }
     .stage.dual-mode {
       display: grid;
@@ -139,6 +140,7 @@
       background: #000;
       border-radius: 6px;
       min-height: 120px;
+      touch-action: none;
     }
     .stage:not(.dual-mode) .pane-wrap {
       display: contents;
@@ -303,7 +305,7 @@
       .seek-row span.time-txt { min-width: 0; font-size: 0.68rem; white-space: nowrap; }
       .seek-row input[type="range"] { min-width: 0; }
     }
-    /* v19 ズームバッジ */
+    /* v19/v20 ズームバッジ */
     .zoom-badge {
       position: absolute;
       left: 8px;
@@ -322,7 +324,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v19</h1>
+  <h1>野球スイング動作解析 v20</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -415,14 +417,14 @@
         <button id="jumpStartBtn">開始位置へ戻す</button>
       </div>
 
-      <h2>ズーム操作（A・B 個別 / 再生中も維持）</h2>
+      <h2>ズーム操作（A・B 個別 / A・B連動 / 再生中維持）</h2>
       <div class="metric">
-        <span>重ね合わせズーム対象</span>
+        <span>ズーム操作対象</span>
         <select id="zoomTargetSelect" style="min-height:32px;padding:4px 8px;font-size:0.82rem;">
           <option value="active">選択中（A/B）</option>
           <option value="A">動画A</option>
           <option value="B">動画B</option>
-          <option value="both">A・B 同時</option>
+          <option value="link">A・B連動（AにB追従）</option>
         </select>
       </div>
       <div class="metric"><span>動画A ズーム</span><span class="val" id="zoomAVal">1.0x</span></div>
@@ -479,11 +481,11 @@
       </div>
 
       <div class="status-note" id="statusNote">
-        準備完了：動画A・Bの読み込み、A/Bズーム（再生中も維持）、動画Bの骨格・定点ピンをお試しください。
+        準備完了：動画A・Bの読み込み、A/Bズーム（単体・連動・再生中維持）、動画Bの骨格・定点ピンをお試しください。
       </div>
 
       <div class="hint">
-        ・<strong>ズーム：</strong>2本指ピンチ（または＋/－ボタン）でA・Bそれぞれ拡大・パンできます。再生・コマ送り中もズームを維持します。<br />
+        ・<strong>ズーム：</strong>2本指ピンチ（または＋/－ボタン）でA・Bそれぞれ拡大・パンできます。「A・B連動」を選ぶと、Aのズーム・パンにBも同じ倍率・位置で追従します（重ね合わせ・2画面とも対応）。<br />
         ・<strong>対象切替：</strong>「対象: 動画A / 動画B」で、骨格表示・定点ピン・手動打点・頭基準線の操作対象を切り替えられます。<br />
         ・<strong>部位追尾：</strong>ピン追加時の周辺画像を記憶して追尾し、黄色の軌跡を描きます。ズレたピンはドラッグで手動修正できます。
       </div>
@@ -506,19 +508,23 @@
     <video id="videoB" playsinline webkit-playsinline muted preload="auto" disablepictureinpicture></video>
   </div>
 
-  <!-- 追尾パッチ比較用のオフスクリーンCanvas -->
+  <!-- 追尾パッチ比較用＆重ね合わせ合成用のオフスクリーンCanvas -->
   <canvas id="patchWorkCanvas" style="display: none;"></canvas>
+  <canvas id="overlayBWorkCanvas" style="display: none;"></canvas>
 
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1675466124/drawing_utils.js"></script>
 
   <script>
     /* 目次（Ctrl+F用）：
+       - v20 変更点：
+         1. A/B個別ズーム・パンの統一座標系（overlay時はoffscreen合成経由でBのズーム・パン・オフセットを正確に描画、dual時は各paneの実矩形でズーム・パン）
+         2. A・B連動ズーム（zoomTargetSelect="link" または A操作時にBが同じ倍率・パンで追従）
+         3. 再生時の動画Bコマ落ち改善（ネイティブ再生中の不要なcurrentTime強制シーク抑制、再生中の骨格推論間引き制御）
        - v19 状態管理：A/Bそれぞれの骨格・ピン・手動打点・ズーム状態
        - 部位追尾 v9：速度予測・探索範囲の自動拡大・2枚のテンプレート・コマ履歴
        - iPhone対応ヘルパー
        - 拡大ルーペ：指で隠れる位置を見ながら調整し、指を離した位置で確定
-       - A/B 個別ピンチ拡大・パン（再生中も維持・iPhone縦横/2画面対応）
        - 更新チェック：起動時と復帰時に確認
        - 設定の保存・復元（localStorage）
        主な関数: renderFrames / processCurrentFrame / updateTrackedPins / commitTap / stepFrame / setMode / updateMetrics */
@@ -538,6 +544,8 @@
 
     const patchWorkCanvas = document.getElementById("patchWorkCanvas");
     const patchWorkCtx = patchWorkCanvas.getContext("2d", { willReadFrequently: true });
+    const overlayBWorkCanvas = document.getElementById("overlayBWorkCanvas");
+    const overlayBWorkCtx = overlayBWorkCanvas.getContext("2d");
 
     const playBtn = document.getElementById("playBtn");
     const prevFrameBtn = document.getElementById("prevFrameBtn");
@@ -625,6 +633,7 @@
     let metersPerPixel = null;
 
     // A/Bそれぞれの計測・ピン・区間・ズーム状態
+    // zoom: 1..4, panX/panY: CSS表示ピクセル単位の平行移動（ズーム原点 (0,0) 基準）
     function createTrackState(vid, cvs) {
       return {
         video: vid,
@@ -676,6 +685,7 @@
     let scrubbing = false;
     let poseBusy = false;
     let poseQueued = false;
+    let lastPoseInferTime = 0;
 
     function seekVideoBAndRender(targetTime) {
       if (!videoB.src) {
@@ -1191,26 +1201,40 @@
       }
     }
 
-    // ズーム・パンの適用（A/B個別、重ね合わせ時もA/Bそれぞれのズームを反映）
-    function applyZoomToKey(key) {
+    // ---- ズーム・パンの統一管理（v20） ----
+    // 表示サイズに対するパン限界を計算してクランプ
+    function clampZoomAndPan(key) {
       const st = trackState[key];
       const cvs = st.canvas;
       if (!st) return;
       st.zoom = Math.max(1, Math.min(4, st.zoom));
-      if (st.zoom === 1) {
+      if (st.zoom <= 1.001) {
+        st.zoom = 1;
         st.panX = 0;
         st.panY = 0;
+        return;
+      }
+      // overlay時の動画BはcanvasAの表示サイズ基準でクランプ
+      const refCvs = (viewMode === "overlay") ? canvasA : cvs;
+      const w = refCvs.offsetWidth || refCvs.clientWidth || 1;
+      const h = refCvs.offsetHeight || refCvs.clientHeight || 1;
+      const minPanX = w * (1 - st.zoom);
+      const minPanY = h * (1 - st.zoom);
+      st.panX = Math.min(0, Math.max(minPanX, st.panX));
+      st.panY = Math.min(0, Math.max(minPanY, st.panY));
+    }
+
+    function applyZoomToKey(key) {
+      const st = trackState[key];
+      const cvs = st.canvas;
+      if (!st) return;
+      clampZoomAndPan(key);
+      if (viewMode === "overlay" && key === "B") {
+        // overlayモードではcanvasBは非表示。ctxAへの描画時にtrackState.Bのzoom/panX/panYを適用する
+        cvs.style.transform = "";
+      } else if (st.zoom === 1) {
         cvs.style.transform = "";
       } else {
-        const wrap = (viewMode === "dual") ? (key === "B" ? paneB : paneA) : stage;
-        const w = cvs.offsetWidth || cvs.clientWidth;
-        const h = cvs.offsetHeight || cvs.clientHeight;
-        const sw = wrap.clientWidth || w;
-        const sh = wrap.clientHeight || h;
-        const x0 = viewMode === "dual" ? (sw - w) / 2 : cvs.offsetLeft;
-        const y0 = viewMode === "dual" ? (sh - h) / 2 : cvs.offsetTop;
-        st.panX = w * st.zoom <= sw ? (sw - w * st.zoom) / 2 - x0 : Math.min(-x0, Math.max(sw - w * st.zoom - x0, st.panX));
-        st.panY = h * st.zoom <= sh ? (sh - h * st.zoom) / 2 - y0 : Math.min(-y0, Math.max(sh - h * st.zoom - y0, st.panY));
         cvs.style.transformOrigin = "0 0";
         cvs.style.transform = `translate(${st.panX}px, ${st.panY}px) scale(${st.zoom})`;
       }
@@ -1227,14 +1251,49 @@
         stage.style.height = "";
       }
       if (paneA._badge) {
-        paneA._badge.textContent = `A ${trackState.A.zoom.toFixed(1)}x`;
-        paneA._badge.style.display = trackState.A.zoom > 1 ? "block" : "none";
+        if (viewMode === "overlay" && (trackState.A.zoom > 1 || trackState.B.zoom > 1)) {
+          paneA._badge.textContent = `A:${trackState.A.zoom.toFixed(1)}x / B:${trackState.B.zoom.toFixed(1)}x`;
+          paneA._badge.style.display = "block";
+        } else if (trackState.A.zoom > 1) {
+          paneA._badge.textContent = `A ${trackState.A.zoom.toFixed(1)}x`;
+          paneA._badge.style.display = "block";
+        } else {
+          paneA._badge.style.display = "none";
+        }
       }
       if (paneB._badge) {
         paneB._badge.textContent = `B ${trackState.B.zoom.toFixed(1)}x`;
         paneB._badge.style.display = (viewMode === "dual" && trackState.B.zoom > 1) ? "block" : "none";
       }
       zoomResetBtn.style.display = maxZoom > 1 ? "block" : "none";
+    }
+
+    // 重ね合わせ時：動画Bの映像＋オーバーレイをoffscreenに描き、trackState.Bのズーム・パン・ズレを反映してctxAへ合成
+    function drawOverlayBComposite() {
+      if (!videoB.src || videoB.readyState < 2 || overlayAlpha <= 0) return;
+      const W = canvasA.width;
+      const H = canvasA.height;
+      if (!W || !H) return;
+      if (overlayBWorkCanvas.width !== W) overlayBWorkCanvas.width = W;
+      if (overlayBWorkCanvas.height !== H) overlayBWorkCanvas.height = H;
+
+      overlayBWorkCtx.clearRect(0, 0, W, H);
+      overlayBWorkCtx.drawImage(videoB, 0, 0, W, H);
+      drawOverlaysOn(overlayBWorkCtx, "B", false);
+
+      const stB = trackState.B;
+      const dispW = canvasA.offsetWidth || W;
+      const dispH = canvasA.offsetHeight || H;
+      const panBxCanvas = (stB.panX / dispW) * W;
+      const panByCanvas = (stB.panY / dispH) * H;
+
+      ctxA.save();
+      ctxA.globalAlpha = overlayAlpha;
+      // まず重ね合わせ位置ズレ(offsetX, offsetY)を適用し、その上でB自身のズーム・パンを適用
+      ctxA.translate(offsetX + panBxCanvas, offsetY + panByCanvas);
+      ctxA.scale(stB.zoom, stB.zoom);
+      ctxA.drawImage(overlayBWorkCanvas, 0, 0, W, H);
+      ctxA.restore();
     }
 
     const phoneMQ = window.matchMedia("(max-width: 900px)");
@@ -1281,15 +1340,10 @@
         ctxA.clearRect(0, 0, canvasA.width, canvasA.height);
         ctxA.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
         drawOverlaysOn(ctxA, "A", true);
+        drawOverlayBComposite();
 
-        if (videoB.src && videoB.readyState >= 2 && overlayAlpha > 0) {
-          ctxA.save();
-          ctxA.globalAlpha = overlayAlpha;
-          ctxA.drawImage(videoB, offsetX, offsetY, canvasA.width, canvasA.height);
-          ctxA.restore();
-          drawOverlaysOn(ctxA, "B", false);
-        }
         applyZoomToKey("A");
+        applyZoomToKey("B");
       }
 
       updateMetrics();
@@ -1316,12 +1370,24 @@
       poseQueued = false;
     }
 
-    async function processCurrentFrame() {
+    async function processCurrentFrame(isPlayingFrame = false) {
       if (!videoA.videoWidth || !videoA.videoHeight) return;
       if (showPose && pose && !poseFailed) {
+        const now = performance.now();
+        // 再生中は描画とBのフレーム更新を優先し、骨格推論を約90ms間隔に間引く
+        if (isPlayingFrame && (now - lastPoseInferTime < 90 || poseBusy)) {
+          updateTrackedPins();
+          renderFrames();
+          return;
+        }
+        lastPoseInferTime = now;
         await runPoseOnKey(activeTarget);
-        if (viewMode === "dual" && activeTarget === "A" && videoB.src && videoB.readyState >= 2 && !poseBusy) {
-          await runPoseOnKey("B");
+        // 一時停止・コマ送り時のみ、2画面モードでもう片方の骨格も更新する（再生中は負荷軽減のため選択対象を優先）
+        if (!isPlayingFrame && viewMode === "dual") {
+          const otherKey = activeTarget === "A" ? "B" : "A";
+          if (trackState[otherKey].video.src && trackState[otherKey].video.readyState >= 2 && !poseBusy) {
+            await runPoseOnKey(otherKey);
+          }
         }
       } else {
         trackState.A.landmarks = null;
@@ -1337,12 +1403,13 @@
       }
     }
 
+    // 再生中のB同期：ネイティブ再生を阻害しないよう大きなズレ(0.25s超)のみ補正
     function keepSyncDuringPlay() {
       if (!videoB.src || videoA.paused || videoA.ended) return;
       const elapsedA = Math.max(0, videoA.currentTime - startTimeA);
       const expectedB = Math.min(videoB.duration || Infinity, startTimeB + elapsedA);
       const drift = Math.abs(videoB.currentTime - expectedB);
-      if (drift > 0.08 && expectedB >= 0) {
+      if (drift > 0.25 && expectedB >= 0 && !videoB.seeking) {
         videoB.currentTime = expectedB;
       }
       if (videoB.paused && !videoB.ended && expectedB < (videoB.duration || 0)) {
@@ -1354,10 +1421,11 @@
       if (videoA.paused || videoA.ended) {
         clearInterval(syncTimer);
         syncTimer = null;
+        // 停止直後に現在コマの精密骨格を更新
+        await processCurrentFrame(false);
         return;
       }
-      keepSyncDuringPlay();
-      await processCurrentFrame();
+      await processCurrentFrame(true);
       requestAnimationFrame(loopDuringPlay);
     }
 
@@ -1401,7 +1469,7 @@
         const target = Math.max(0, Math.min(v.duration || t, t));
         if (Math.abs(v.currentTime - target) < 0.0005) { resolve(); return; }
         const done = () => { v.removeEventListener("seeked", done); clearTimeout(timer); resolve(); };
-        const timer = setTimeout(done, 1000);
+        const timer = setTimeout(done, 450);
         v.addEventListener("seeked", done);
         v.currentTime = target;
       });
@@ -1411,6 +1479,7 @@
       return (Number(speedRateSelect.value) || 1) < 0.5;
     }
 
+    // 0.25x / 0.1x：AとBのシークを並列で待ち、描画のコマ落ちを軽減
     async function startManualPlay() {
       if (!videoA.src) return;
       const my = ++manualToken;
@@ -1421,15 +1490,19 @@
       while (manualPlaying && my === manualToken) {
         const tA = baseA + ((performance.now() - wall0) / 1000) * rate;
         if (tA >= (videoA.duration || 0)) break;
-        await seekTo(videoA, tA);
+        const tasks = [seekTo(videoA, tA)];
         if (videoB.src && videoB.duration) {
           const tB = startTimeB + Math.max(0, tA - startTimeA);
-          if (tB <= videoB.duration) await seekTo(videoB, tB);
+          if (tB <= videoB.duration) tasks.push(seekTo(videoB, tB));
         }
-        await processCurrentFrame();
+        await Promise.all(tasks);
+        await processCurrentFrame(true);
         await new Promise((r) => requestAnimationFrame(r));
       }
-      if (my === manualToken) manualPlaying = false;
+      if (my === manualToken) {
+        manualPlaying = false;
+        await processCurrentFrame(false);
+      }
     }
 
     function setMode(nextMode) {
@@ -1546,7 +1619,7 @@
         const targetB = Math.min(videoB.duration, startTimeB + rel);
         seekVideoBAndRender(targetB);
       }
-      await processCurrentFrame();
+      await processCurrentFrame(false);
     });
 
     seekA.addEventListener("input", () => {
@@ -1567,7 +1640,7 @@
     targetVideoSelect.addEventListener("change", async () => {
       activeTarget = targetVideoSelect.value === "B" ? "B" : "A";
       statusNote.textContent = `計測・ピン・骨格の対象を「${activeTarget === "B" ? "動画B" : "動画A"}」に切り替えました。`;
-      await processCurrentFrame();
+      await processCurrentFrame(false);
       renderFrames();
     });
 
@@ -1608,14 +1681,14 @@
         if (videoB.src) {
           const rel = Math.max(0, videoA.currentTime - startTimeA);
           const targetB = Math.min(videoB.duration || 0, startTimeB + rel);
-          if (Math.abs(videoB.currentTime - targetB) > 0.005) {
+          if (Math.abs(videoB.currentTime - targetB) > 0.01) {
             videoB.currentTime = targetB;
           }
         }
         videoA.play();
         if (videoB.src) videoB.play().catch(() => {});
         if (!syncTimer) {
-          syncTimer = setInterval(keepSyncDuringPlay, 120);
+          syncTimer = setInterval(keepSyncDuringPlay, 300);
         }
         loopDuringPlay();
       } else {
@@ -1746,9 +1819,8 @@
     attachBadge(paneA);
     attachBadge(paneB);
 
-    // ---- A/B 個別ピンチ拡大・パン ----
+    // ---- A/B 個別・連動ピンチ拡大・パン（v20） ----
     let tapPending = null;
-    let activePointerCanvas = canvasA;
     let gesture = null, panning = null, ignoreSingle = false;
     const ptrs = new Map();
     const zoomResetBtn = document.createElement("button");
@@ -1756,44 +1828,71 @@
     zoomResetBtn.style.cssText = "position:absolute;right:8px;bottom:8px;z-index:12;min-height:34px;padding:0 12px;font-size:0.8rem;display:none;";
     stage.appendChild(zoomResetBtn);
 
-    function keyFromCanvas(cvs) {
-      if (cvs === canvasB) return "B";
-      if (viewMode === "overlay") {
-        const zt = zoomTargetSelect.value;
-        if (zt === "A" || zt === "B") return zt;
-        return activeTarget;
-      }
-      return "A";
+    function isLinkedZoom() {
+      return zoomTargetSelect.value === "link";
     }
 
-    function zoomKeysForOverlay() {
-      const zt = zoomTargetSelect.value;
-      if (zt === "A") return ["A"];
-      if (zt === "B") return ["B"];
-      if (zt === "both") return ["A", "B"];
+    // ズーム操作対象キーの解決（touchedKey: 2画面で触れたペインのキー 'A'|'B'|null）
+    function resolveZoomKeys(touchedKey = null) {
+      const mode = zoomTargetSelect.value;
+      if (mode === "link") {
+        // 2画面でB側だけ触った場合はB単体も可、A側またはoverlay/ボタン時はAにBを連動
+        if (viewMode === "dual" && touchedKey === "B") return ["B"];
+        return ["A", "B"];
+      }
+      if (viewMode === "dual" && touchedKey) return [touchedKey];
+      if (mode === "A") return ["A"];
+      if (mode === "B") return ["B"];
       return [activeTarget];
     }
 
-    function setZoomForKeys(keys, newZoom, anchorMx, anchorMy, wrap) {
+    // Aのズーム・パンをBへコピー（連動時）
+    function syncBZoomFromA() {
+      trackState.B.zoom = trackState.A.zoom;
+      trackState.B.panX = trackState.A.panX;
+      trackState.B.panY = trackState.A.panY;
+    }
+
+    // 各キャンバスの未変換ベース矩形（CSS表示座標）を取得
+    function getBaseCanvasRect(key) {
+      const cvs = (viewMode === "overlay") ? canvasA : trackState[key].canvas;
+      const wrap = (viewMode === "dual") ? (key === "B" ? paneB : paneA) : stage;
+      const w = cvs.offsetWidth || cvs.clientWidth || 1;
+      const h = cvs.offsetHeight || cvs.clientHeight || 1;
+      const wrapRect = wrap.getBoundingClientRect();
+      const cvsRect = cvs.getBoundingClientRect();
+      const st = trackState[key];
+      // overlay時のBはcanvasAと同じ位置基準
+      const baseLeft = (viewMode === "overlay" && key === "B")
+        ? (canvasA.getBoundingClientRect().left - wrapRect.left - trackState.A.panX)
+        : (cvsRect.left - wrapRect.left - st.panX);
+      const baseTop = (viewMode === "overlay" && key === "B")
+        ? (canvasA.getBoundingClientRect().top - wrapRect.top - trackState.A.panY)
+        : (cvsRect.top - wrapRect.top - st.panY);
+      return { w, h, baseLeft, baseTop, wrap };
+    }
+
+    function setZoomForKeys(keys, newZoom, anchorMx, anchorMy) {
       const clampedZ = Math.max(1, Math.min(4, newZoom));
-      for (const k of keys) {
-        const st = trackState[k];
-        const cvs = st.canvas;
-        const w = cvs.offsetWidth || cvs.clientWidth || 1;
-        const h = cvs.offsetHeight || cvs.clientHeight || 1;
-        const sw = wrap.clientWidth || w;
-        const sh = wrap.clientHeight || h;
-        const x0 = viewMode === "dual" ? (sw - w) / 2 : cvs.offsetLeft;
-        const y0 = viewMode === "dual" ? (sh - h) / 2 : cvs.offsetTop;
-        const ax = anchorMx !== undefined ? anchorMx : sw / 2;
-        const ay = anchorMy !== undefined ? anchorMy : sh / 2;
-        const cx = (ax - x0 - st.panX) / st.zoom;
-        const cy = (ay - y0 - st.panY) / st.zoom;
-        st.zoom = clampedZ;
-        st.panX = ax - x0 - cx * st.zoom;
-        st.panY = ay - y0 - cy * st.zoom;
-        applyZoomToKey(k);
+      const primaryKey = keys[0];
+      const baseInfo = getBaseCanvasRect(primaryKey);
+      const ax = anchorMx !== undefined ? anchorMx : (baseInfo.baseLeft + baseInfo.w / 2);
+      const ay = anchorMy !== undefined ? anchorMy : (baseInfo.baseTop + baseInfo.h / 2);
+
+      const st0 = trackState[primaryKey];
+      const cx = (ax - baseInfo.baseLeft - st0.panX) / st0.zoom;
+      const cy = (ay - baseInfo.baseTop - st0.panY) / st0.zoom;
+
+      st0.zoom = clampedZ;
+      st0.panX = ax - baseInfo.baseLeft - cx * clampedZ;
+      st0.panY = ay - baseInfo.baseTop - cy * clampedZ;
+      clampZoomAndPan(primaryKey);
+
+      if (keys.includes("B") && primaryKey === "A") {
+        syncBZoomFromA();
       }
+      applyZoomToKey("A");
+      applyZoomToKey("B");
       renderFrames();
     }
 
@@ -1808,58 +1907,71 @@
     }
 
     zoomInBtn.addEventListener("click", () => {
-      const keys = viewMode === "dual" ? [activeTarget] : zoomKeysForOverlay();
-      const wrap = viewMode === "dual" ? (activeTarget === "B" ? paneB : paneA) : stage;
-      const baseZ = trackState[keys[0]].zoom;
-      setZoomForKeys(keys, baseZ + 0.5, undefined, undefined, wrap);
+      const keys = resolveZoomKeys(null);
+      setZoomForKeys(keys, trackState[keys[0]].zoom + 0.5);
     });
 
     zoomOutBtn.addEventListener("click", () => {
-      const keys = viewMode === "dual" ? [activeTarget] : zoomKeysForOverlay();
-      const wrap = viewMode === "dual" ? (activeTarget === "B" ? paneB : paneA) : stage;
-      const baseZ = trackState[keys[0]].zoom;
-      setZoomForKeys(keys, baseZ - 0.5, undefined, undefined, wrap);
+      const keys = resolveZoomKeys(null);
+      setZoomForKeys(keys, trackState[keys[0]].zoom - 0.5);
     });
 
     zoomResetAllBtn.addEventListener("click", resetAllZoom);
     zoomResetBtn.addEventListener("click", resetAllZoom);
     zoomResetBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
     videoA.addEventListener("loadedmetadata", resetAllZoom);
+
+    zoomTargetSelect.addEventListener("change", () => {
+      if (isLinkedZoom()) {
+        syncBZoomFromA();
+        applyZoomToKey("B");
+        renderFrames();
+        statusNote.textContent = "A・B連動ズームON：動画Aを拡大・移動すると動画Bも同じ倍率・位置で追従します。";
+      } else {
+        const labelMap = { active: "選択中（A/B）", A: "動画A", B: "動画B" };
+        statusNote.textContent = `ズーム操作対象を「${labelMap[zoomTargetSelect.value] || zoomTargetSelect.value}」に切り替えました。`;
+      }
+    });
+
     window.addEventListener("resize", () => {
-      if (trackState.A.zoom > 1 || trackState.B.zoom > 1) resetAllZoom();
+      applyZoomToKey("A");
+      applyZoomToKey("B");
+      renderFrames();
     });
 
     function pinchInfo(wrap) {
       const [a, b] = [...ptrs.values()];
       const r = wrap.getBoundingClientRect();
-      return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top };
+      return {
+        d: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+        mx: (a.x + b.x) / 2 - r.left,
+        my: (a.y + b.y) / 2 - r.top
+      };
     }
 
-    function startPinch(targetCanvas) {
+    function startPinch(touchedKey) {
       tapPending = null;
       hideLoupe();
       draggingPinIndex = null;
       panning = null;
       ignoreSingle = true;
-      const wrap = viewMode === "dual" ? (targetCanvas === canvasB ? paneB : paneA) : stage;
-      const g = pinchInfo(wrap);
-      const keys = viewMode === "dual" ? [targetCanvas === canvasB ? "B" : "A"] : zoomKeysForOverlay();
+
+      const keys = resolveZoomKeys(touchedKey);
       const primaryKey = keys[0];
-      const st = trackState[primaryKey];
-      const cvs = st.canvas;
-      const w = cvs.offsetWidth || cvs.clientWidth || 1;
-      const h = cvs.offsetHeight || cvs.clientHeight || 1;
-      const sw = wrap.clientWidth || w;
-      const sh = wrap.clientHeight || h;
-      const x0 = viewMode === "dual" ? (sw - w) / 2 : cvs.offsetLeft;
-      const y0 = viewMode === "dual" ? (sh - h) / 2 : cvs.offsetTop;
+      const baseInfo = getBaseCanvasRect(primaryKey);
+      const g = pinchInfo(baseInfo.wrap);
+      const st0 = trackState[primaryKey];
+
       gesture = {
         keys,
-        wrap,
+        primaryKey,
+        wrap: baseInfo.wrap,
+        baseLeft: baseInfo.baseLeft,
+        baseTop: baseInfo.baseTop,
         d0: g.d,
-        z0: st.zoom,
-        cx: (g.mx - x0 - st.panX) / st.zoom,
-        cy: (g.my - y0 - st.panY) / st.zoom
+        z0: st0.zoom,
+        cx: (g.mx - baseInfo.baseLeft - st0.panX) / st0.zoom,
+        cy: (g.my - baseInfo.baseTop - st0.panY) / st0.zoom
       };
     }
 
@@ -1867,24 +1979,41 @@
       if (!gesture) return;
       const g = pinchInfo(gesture.wrap);
       const nextZ = Math.max(1, Math.min(4, gesture.z0 * g.d / gesture.d0));
-      for (const k of gesture.keys) {
-        const st = trackState[k];
-        const cvs = st.canvas;
-        const w = cvs.offsetWidth || cvs.clientWidth || 1;
-        const h = cvs.offsetHeight || cvs.clientHeight || 1;
-        const sw = gesture.wrap.clientWidth || w;
-        const sh = gesture.wrap.clientHeight || h;
-        const x0 = viewMode === "dual" ? (sw - w) / 2 : cvs.offsetLeft;
-        const y0 = viewMode === "dual" ? (sh - h) / 2 : cvs.offsetTop;
-        st.zoom = nextZ;
-        st.panX = g.mx - x0 - gesture.cx * nextZ;
-        st.panY = g.my - y0 - gesture.cy * nextZ;
-        applyZoomToKey(k);
+      const st0 = trackState[gesture.primaryKey];
+      st0.zoom = nextZ;
+      st0.panX = g.mx - gesture.baseLeft - gesture.cx * nextZ;
+      st0.panY = g.my - gesture.baseTop - gesture.cy * nextZ;
+      clampZoomAndPan(gesture.primaryKey);
+
+      if (gesture.keys.includes("B") && gesture.primaryKey === "A") {
+        syncBZoomFromA();
       }
+      applyZoomToKey("A");
+      applyZoomToKey("B");
       renderFrames();
     }
 
-    function getCanvasCoords(e, targetCanvas) {
+    // タップ・ドラッグ座標をキャンバス内部座標へ変換（overlay時の動画Bズーム/オフセットにも対応）
+    function getCanvasCoords(e, key) {
+      if (viewMode === "overlay" && key === "B") {
+        const rect = canvasA.getBoundingClientRect();
+        const dispW = rect.width || 1;
+        const dispH = rect.height || 1;
+        const stB = trackState.B;
+        // まずcanvasA内部座標へ
+        const ax = ((e.clientX - rect.left) / dispW) * canvasA.width;
+        const ay = ((e.clientY - rect.top) / dispH) * canvasA.height;
+        // Bの逆変換: translate(offsetX + panBxCanvas, offsetY + panByCanvas) -> scale(stB.zoom)
+        const baseDispW = canvasA.offsetWidth || dispW;
+        const baseDispH = canvasA.offsetHeight || dispH;
+        const panBxCanvas = (stB.panX / baseDispW) * canvasA.width;
+        const panByCanvas = (stB.panY / baseDispH) * canvasA.height;
+        return {
+          x: (ax - offsetX - panBxCanvas) / (stB.zoom || 1),
+          y: (ay - offsetY - panByCanvas) / (stB.zoom || 1)
+        };
+      }
+      const targetCanvas = trackState[key].canvas;
       const rect = targetCanvas.getBoundingClientRect();
       const scaleX = targetCanvas.width / (rect.width || 1);
       const scaleY = targetCanvas.height / (rect.height || 1);
@@ -1894,8 +2023,7 @@
       };
     }
 
-    function commitTap(pt, targetCanvas) {
-      const key = (viewMode === "dual" && targetCanvas === canvasB) ? "B" : activeTarget;
+    function commitTap(pt, key) {
       const st = trackState[key];
 
       if (activeMode === "pin") {
@@ -1941,112 +2069,140 @@
       }
     }
 
-    function bindCanvasEvents(cvs) {
-      cvs.addEventListener("pointerdown", (e) => {
-        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        activePointerCanvas = cvs;
-        if (ptrs.size === 2) { startPinch(cvs); return; }
-        if (ptrs.size > 2 || ignoreSingle) return;
-
-        const pt = getCanvasCoords(e, cvs);
-        if (activeMode === "pin" || activeMode === "dot" || activeMode === "calib") {
-          tapPending = { pt, cvs };
-          cvs.setPointerCapture(e.pointerId);
-          showLoupe(pt, cvs);
-          return;
-        }
-
-        const pKey = (viewMode === "dual" && cvs === canvasB) ? "B" : activeTarget;
-        const st = trackState[pKey];
-        for (let i = st.pins.length - 1; i >= 0; i--) {
-          if (Math.hypot(pt.x - st.pins[i].x, pt.y - st.pins[i].y) <= 24) {
-            draggingPinIndex = i;
-            draggingPinTarget = pKey;
-            cvs.setPointerCapture(e.pointerId);
-            break;
-          }
-        }
-        if (draggingPinIndex === null) {
-          const zKeys = viewMode === "dual" ? [pKey] : zoomKeysForOverlay();
-          const anyZoomed = zKeys.some((k) => trackState[k].zoom > 1);
-          if (anyZoomed) {
-            const initPan = {};
-            for (const k of zKeys) initPan[k] = { x: trackState[k].panX, y: trackState[k].panY };
-            panning = { x: e.clientX, y: e.clientY, zKeys, initPan };
-          }
-        }
-      });
-
-      cvs.addEventListener("pointermove", (e) => {
-        if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (gesture && ptrs.size === 2) { doPinch(); return; }
-        if (ignoreSingle) return;
-        if (panning) {
-          const dx = e.clientX - panning.x;
-          const dy = e.clientY - panning.y;
-          for (const k of panning.zKeys) {
-            trackState[k].panX = panning.initPan[k].x + dx;
-            trackState[k].panY = panning.initPan[k].y + dy;
-            applyZoomToKey(k);
-          }
-          renderFrames();
-          return;
-        }
-        if (tapPending) {
-          const nextPt = getCanvasCoords(e, tapPending.cvs);
-          tapPending.pt = nextPt;
-          showLoupe(nextPt, tapPending.cvs);
-          return;
-        }
-        if (draggingPinIndex === null) return;
-        const pt = getCanvasCoords(e, cvs);
-        showLoupe(pt, cvs);
-        const st = trackState[draggingPinTarget];
-        const pin = st.pins[draggingPinIndex];
-        pin.x = pt.x;
-        pin.y = pt.y;
-        pin.trail.push({ x: pin.x, y: pin.y });
-        resetPinAt(pin, draggingPinTarget);
-        renderFrames();
-      });
-
-      function releasePinDrag(ev) {
-        if (draggingPinIndex !== null) {
-          draggingPinIndex = null;
-          if (ev && cvs.hasPointerCapture(ev.pointerId)) {
-            cvs.releasePointerCapture(ev.pointerId);
-          }
-        }
+    // stage単位でポインタを統合管理（2本指ピンチがA/Bどちらのペイン上でも確実に発火するようにする）
+    function detectTouchedKey(e) {
+      if (viewMode === "dual") {
+        if (paneB.contains(e.target) || e.target === canvasB) return "B";
+        return "A";
       }
-
-      function endTap(ev, commit) {
-        hideLoupe();
-        if (!tapPending) return false;
-        const { pt, cvs: tCvs } = tapPending;
-        tapPending = null;
-        if (cvs.hasPointerCapture(ev.pointerId)) cvs.releasePointerCapture(ev.pointerId);
-        if (commit) commitTap(pt, tCvs);
-        return true;
-      }
-
-      function onPointerEnd(ev, commit) {
-        ptrs.delete(ev.pointerId);
-        panning = null;
-        if (ignoreSingle) {
-          if (ptrs.size < 2) gesture = null;
-          if (ptrs.size === 0) ignoreSingle = false;
-          hideLoupe();
-          return;
-        }
-        if (!endTap(ev, commit)) releasePinDrag(ev);
-      }
-
-      cvs.addEventListener("pointerup", (e) => onPointerEnd(e, true));
-      cvs.addEventListener("pointercancel", (e) => onPointerEnd(e, false));
+      return activeTarget;
     }
 
-    bindCanvasEvents(canvasA);
-    bindCanvasEvents(canvasB);
+    stage.addEventListener("pointerdown", (e) => {
+      const touchedKey = detectTouchedKey(e);
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, key: touchedKey });
+
+      if (ptrs.size === 2) {
+        const firstPtr = [...ptrs.values()][0];
+        startPinch(firstPtr ? firstPtr.key : touchedKey);
+        return;
+      }
+      if (ptrs.size > 2 || ignoreSingle) return;
+
+      const sourceCvs = (viewMode === "dual" && touchedKey === "B") ? canvasB : canvasA;
+      const pt = getCanvasCoords(e, touchedKey);
+
+      if (activeMode === "pin" || activeMode === "dot" || activeMode === "calib") {
+        tapPending = { pt, key: touchedKey, sourceCvs };
+        stage.setPointerCapture(e.pointerId);
+        showLoupe(pt, sourceCvs);
+        return;
+      }
+
+      const st = trackState[touchedKey];
+      for (let i = st.pins.length - 1; i >= 0; i--) {
+        if (Math.hypot(pt.x - st.pins[i].x, pt.y - st.pins[i].y) <= 24) {
+          draggingPinIndex = i;
+          draggingPinTarget = touchedKey;
+          stage.setPointerCapture(e.pointerId);
+          break;
+        }
+      }
+      if (draggingPinIndex === null) {
+        const zKeys = resolveZoomKeys(touchedKey);
+        const anyZoomed = zKeys.some((k) => trackState[k].zoom > 1);
+        if (anyZoomed) {
+          const initPan = {};
+          for (const k of zKeys) initPan[k] = { x: trackState[k].panX, y: trackState[k].panY };
+          panning = { x: e.clientX, y: e.clientY, zKeys, initPan };
+          stage.setPointerCapture(e.pointerId);
+        }
+      }
+    });
+
+    stage.addEventListener("pointermove", (e) => {
+      if (ptrs.has(e.pointerId)) {
+        const prev = ptrs.get(e.pointerId);
+        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, key: prev.key });
+      }
+      if (gesture && ptrs.size === 2) {
+        doPinch();
+        return;
+      }
+      if (ignoreSingle) return;
+
+      if (panning) {
+        const dx = e.clientX - panning.x;
+        const dy = e.clientY - panning.y;
+        const primaryKey = panning.zKeys[0];
+        trackState[primaryKey].panX = panning.initPan[primaryKey].x + dx;
+        trackState[primaryKey].panY = panning.initPan[primaryKey].y + dy;
+        clampZoomAndPan(primaryKey);
+        if (panning.zKeys.includes("B") && primaryKey === "A") {
+          syncBZoomFromA();
+        }
+        applyZoomToKey("A");
+        applyZoomToKey("B");
+        renderFrames();
+        return;
+      }
+
+      if (tapPending) {
+        const nextPt = getCanvasCoords(e, tapPending.key);
+        tapPending.pt = nextPt;
+        showLoupe(nextPt, tapPending.sourceCvs);
+        return;
+      }
+
+      if (draggingPinIndex === null) return;
+      const pt = getCanvasCoords(e, draggingPinTarget);
+      const sourceCvs = (viewMode === "dual" && draggingPinTarget === "B") ? canvasB : canvasA;
+      showLoupe(pt, sourceCvs);
+      const st = trackState[draggingPinTarget];
+      const pin = st.pins[draggingPinIndex];
+      pin.x = pt.x;
+      pin.y = pt.y;
+      pin.trail.push({ x: pin.x, y: pin.y });
+      resetPinAt(pin, draggingPinTarget);
+      renderFrames();
+    });
+
+    function releasePinDrag(ev) {
+      if (draggingPinIndex !== null) {
+        draggingPinIndex = null;
+        if (ev && stage.hasPointerCapture(ev.pointerId)) {
+          stage.releasePointerCapture(ev.pointerId);
+        }
+      }
+    }
+
+    function endTap(ev, commit) {
+      hideLoupe();
+      if (!tapPending) return false;
+      const { pt, key } = tapPending;
+      tapPending = null;
+      if (stage.hasPointerCapture(ev.pointerId)) stage.releasePointerCapture(ev.pointerId);
+      if (commit) commitTap(pt, key);
+      return true;
+    }
+
+    function onPointerEnd(ev, commit) {
+      ptrs.delete(ev.pointerId);
+      if (panning) {
+        panning = null;
+        if (stage.hasPointerCapture(ev.pointerId)) stage.releasePointerCapture(ev.pointerId);
+      }
+      if (ignoreSingle) {
+        if (ptrs.size < 2) gesture = null;
+        if (ptrs.size === 0) ignoreSingle = false;
+        hideLoupe();
+        return;
+      }
+      if (!endTap(ev, commit)) releasePinDrag(ev);
+    }
+
+    stage.addEventListener("pointerup", (e) => onPointerEnd(e, true));
+    stage.addEventListener("pointercancel", (e) => onPointerEnd(e, false));
 
     function handleRefLengthUpdate(notify) {
       if (calibPoints.length === 2) {
@@ -2114,11 +2270,11 @@
       showPose = !showPose;
       togglePoseBtn.textContent = `骨格: ${showPose ? "ON" : "OFF"}`;
       togglePoseBtn.classList.toggle("active", showPose);
-      await processCurrentFrame();
+      await processCurrentFrame(false);
     });
 
     // ---- 更新チェック ----
-    const APP_VERSION = "v19";
+    const APP_VERSION = "v20";
     let lastCheck = 0, updateShown = false;
     async function checkUpdate() {
       if (updateShown || Date.now() - lastCheck < 15000) return;
@@ -2148,7 +2304,7 @@
     window.addEventListener("pageshow", (e) => { if (e.persisted) checkUpdate(); });
 
     // ---- 設定の保存・復元（localStorage） ----
-    const SETTINGS_KEY = "swingAnalyzerSettings.v3";
+    const SETTINGS_KEY = "swingAnalyzerSettings.v4";
     function saveSettings() {
       try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify({
