@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v14 iPhone対応</title>
+  <title>スイング動作解析 v15 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -288,7 +288,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v14</h1>
+  <h1>野球スイング動作解析 v15</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -1735,21 +1735,35 @@
       togglePoseBtn.classList.toggle("active", showPose);
       await processCurrentFrame();
     });
-    // ---- 更新チェック：新しい版があれば画面下に表示し、タップで読み込み直す ----
-    const APP_VERSION = "v14";
-    (async function checkUpdate() {
+    // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
+    const APP_VERSION = "v15";
+    let lastCheck = 0, updateShown = false;
+    async function checkUpdate() {
+      if (updateShown || Date.now() - lastCheck < 15000) return;
+      lastCheck = Date.now();
       try {
         const res = await fetch(location.pathname + "?chk=" + Date.now(), { cache: "no-store" });
         if (!res.ok) return;
         const m = (await res.text()).match(/const APP_VERSION = "([^"]+)"/);
         if (!m || m[1] === APP_VERSION) return;
+        let tried = false;
+        try { tried = sessionStorage.getItem("swingReloaded") === m[1]; } catch (e) {}
+        if (!videoA.getAttribute("src") && !tried) { // 動画を読み込む前なら、気づかないうちに更新
+          try { sessionStorage.setItem("swingReloaded", m[1]); } catch (e) {}
+          location.replace(location.pathname + "?r=" + Date.now());
+          return;
+        }
+        updateShown = true; // 作業中は勝手に切り替えず、ボタンで知らせる
         const bar = document.createElement("button");
         bar.textContent = `新しい版（${m[1]}）があります。タップして更新`;
         bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:100;min-height:48px;background:#1f7a5c;border-color:#36a882;font-weight:bold;";
         bar.addEventListener("click", () => location.replace(location.pathname + "?r=" + Date.now()));
         document.body.appendChild(bar);
       } catch (e) { /* オフラインなどでは何もしない */ }
-    })();
+    }
+    checkUpdate();
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+    window.addEventListener("pageshow", (e) => { if (e.persisted) checkUpdate(); });
 
     // ---- 設定の保存・復元（端末内のlocalStorageのみ。使えない環境では無視） ----
     const SETTINGS_KEY = "swingAnalyzerSettings.v2";
