@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v15 iPhone対応</title>
+  <title>スイング動作解析 v16 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -278,17 +278,25 @@
     }
     @media (max-width: 900px) and (orientation: landscape) {
       /* 横向き：左に大きな動画、右に操作 */
-      body { display: grid; grid-template-columns: minmax(0, 1fr) 330px; column-gap: 12px; align-items: start; }
+      body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: 12px; align-items: start; }
       h1 { display: none; }
       .stage { grid-column: 1; grid-row: 1 / span 3; --cmax: calc(100vh - 24px); top: 0; }
       .seek-bar-box { grid-column: 2; grid-row: 1; }
       .toolbar { grid-column: 2; grid-row: 2; }
       .panel { grid-column: 2; grid-row: 3; }
+      .stage { min-height: 0; }
+      .stage.dual-mode.stack { --cmax: calc((100vh - 44px) / 2); }
+      .toolbar > .num-box:nth-of-type(n+2) span { font-size: 0.66rem; }
+      .toolbar > button, .toolbar > label.btn { font-size: 0.8rem; padding: 0 4px; white-space: nowrap; }
+      .toolbar > select { padding: 0 2px; }
+      .seek-row span.label { min-width: 0; font-size: 0.68rem; white-space: nowrap; }
+      .seek-row span.time-txt { min-width: 0; font-size: 0.68rem; white-space: nowrap; }
+      .seek-row input[type="range"] { min-width: 0; }
     }
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v15</h1>
+  <h1>野球スイング動作解析 v16</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -304,7 +312,7 @@
     <button id="nextFrameBtn">1コマ進む ▶</button>
     <select id="viewModeSelect" title="表示モード">
       <option value="overlay">表示: 重ね合わせ</option>
-      <option value="dual">表示: 2画面（自動縦/横）</option>
+      <option value="dual">表示: 2画面</option>
     </select>
     <div class="num-box">
       <span>速度:</span>
@@ -1058,7 +1066,7 @@
       }
     }
 
-    const portraitPhoneMQ = window.matchMedia("(max-width: 760px) and (orientation: portrait)");
+    const phoneMQ = window.matchMedia("(max-width: 900px)");
     let renderQueued = false;
     function renderFrames() {
       if (renderQueued) return;
@@ -1074,8 +1082,8 @@
         canvasB.style.display = "block";
         if (canvasB.width !== canvasA.width) canvasB.width = canvasA.width;
         if (canvasB.height !== canvasA.height) canvasB.height = canvasA.height;
-        // 横長動画×縦持ちスマホのときだけ上下に並べる（縦動画は左右2画面）
-        stage.classList.toggle("stack", videoA.videoWidth > videoA.videoHeight && portraitPhoneMQ.matches);
+        // 横長動画×スマホ（縦持ち・横持ちとも）は上下に並べる。縦動画は左右2画面
+        stage.classList.toggle("stack", videoA.videoWidth > videoA.videoHeight && phoneMQ.matches);
 
         ctxA.clearRect(0, 0, canvasA.width, canvasA.height);
         ctxA.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
@@ -1736,7 +1744,7 @@
       await processCurrentFrame();
     });
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v15";
+    const APP_VERSION = "v16";
     let lastCheck = 0, updateShown = false;
     async function checkUpdate() {
       if (updateShown || Date.now() - lastCheck < 15000) return;
