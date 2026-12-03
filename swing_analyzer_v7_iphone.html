@@ -8,9 +8,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="スイング解析" />
   <meta name="theme-color" content="#11161f" />
+  <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v11 iPhone対応</title>
+  <title>スイング動作解析 v13 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -252,11 +253,11 @@
       .num-box input { font-size: 16px; }
     }
     /* ===== v11：上部の半透明対策・ボタン配置・動画エリア拡大 ===== */
-    @media (display-mode: standalone) and (orientation: portrait) {
-      body { padding-top: calc(env(safe-area-inset-top) + 28px); }
+    @media (orientation: portrait) {
+      html.standalone body { padding-top: calc(env(safe-area-inset-top) + 28px); }
       /* ホーム画面アプリでは状態バーの下までぼかしが掛かるため、その範囲を背景色で塗り、内容をその下から始める */
-      body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: calc(env(safe-area-inset-top) + 22px); background: #11161f; z-index: 60; pointer-events: none; }
-      .stage { top: calc(env(safe-area-inset-top) + 22px) !important; }
+      html.standalone body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: calc(env(safe-area-inset-top) + 22px); background: #11161f; z-index: 60; pointer-events: none; }
+      html.standalone .stage { top: calc(env(safe-area-inset-top) + 22px) !important; }
     }
     @media (max-width: 900px) {
       /* ボタンを6列グリッドで揃える：通常は2つ並び、数値入力3つは1行に並べる */
@@ -287,7 +288,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v11</h1>
+  <h1>野球スイング動作解析 v13</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -1468,6 +1469,60 @@
     function hideLoupe() { loupe.style.display = "none"; }
     let tapPending = null;
 
+    // ---- ピンチ拡大：縦横比は保ったまま拡大し、動画エリアの縦も伸ばす（重ね合わせ表示のみ） ----
+    let zoom = 1, panX = 0, panY = 0, gesture = null, panning = null, ignoreSingle = false;
+    const ptrs = new Map();
+    const zoomResetBtn = document.createElement("button");
+    zoomResetBtn.textContent = "拡大を解除";
+    zoomResetBtn.style.cssText = "position:absolute;right:8px;bottom:8px;z-index:6;min-height:34px;padding:0 12px;font-size:0.8rem;display:none;";
+    stage.appendChild(zoomResetBtn);
+    function applyZoom() {
+      zoom = Math.max(1, Math.min(4, zoom));
+      if (zoom === 1) {
+        panX = 0; panY = 0;
+        stage.style.height = "";
+        canvasA.style.transform = "";
+        zoomResetBtn.style.display = "none";
+        return;
+      }
+      const w = canvasA.offsetWidth, h = canvasA.offsetHeight;
+      const maxH = window.innerHeight * (window.innerHeight > window.innerWidth ? 0.55 : 0.92);
+      stage.style.height = Math.round(Math.min(maxH, h * zoom)) + "px";
+      const sw = stage.clientWidth, sh = stage.clientHeight;
+      const x0 = canvasA.offsetLeft, y0 = canvasA.offsetTop;
+      panX = w * zoom <= sw ? (sw - w * zoom) / 2 - x0 : Math.min(-x0, Math.max(sw - w * zoom - x0, panX));
+      panY = h * zoom <= sh ? (sh - h * zoom) / 2 - y0 : Math.min(-y0, Math.max(sh - h * zoom - y0, panY));
+      canvasA.style.transformOrigin = "0 0";
+      canvasA.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+      zoomResetBtn.style.display = "block";
+    }
+    function resetZoom() { zoom = 1; applyZoom(); }
+    zoomResetBtn.addEventListener("click", resetZoom);
+    zoomResetBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    viewModeSelect.addEventListener("change", resetZoom);
+    videoA.addEventListener("loadedmetadata", resetZoom);
+    window.addEventListener("resize", () => { if (zoom > 1) resetZoom(); });
+    function pinchInfo() {
+      const [a, b] = [...ptrs.values()];
+      const r = stage.getBoundingClientRect();
+      return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top };
+    }
+    function startPinch() {
+      tapPending = null; hideLoupe(); draggingPinIndex = null; panning = null; ignoreSingle = true;
+      if (viewMode !== "overlay") return;
+      const g = pinchInfo();
+      const x0 = canvasA.offsetLeft, y0 = canvasA.offsetTop;
+      gesture = { d0: g.d, z0: zoom, cx: (g.mx - x0 - panX) / zoom, cy: (g.my - y0 - panY) / zoom };
+    }
+    function doPinch() {
+      const g = pinchInfo();
+      zoom = Math.max(1, Math.min(4, gesture.z0 * g.d / gesture.d0));
+      panX = g.mx - canvasA.offsetLeft - gesture.cx * zoom;
+      panY = g.my - canvasA.offsetTop - gesture.cy * zoom;
+      applyZoom();
+      renderFrames();
+    }
+
     function getCanvasCoords(e, targetCanvas) {
       const rect = targetCanvas.getBoundingClientRect();
       const scaleX = targetCanvas.width / rect.width;
@@ -1524,6 +1579,9 @@
     }
 
     canvasA.addEventListener("pointerdown", (e) => {
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (ptrs.size === 2) { startPinch(); return; }
+      if (ptrs.size > 2 || ignoreSingle) return;
       const pt = getCanvasCoords(e, canvasA);
       if (activeMode === "pin" || activeMode === "dot" || activeMode === "calib") {
         tapPending = pt;
@@ -1539,9 +1597,14 @@
           break;
         }
       }
+      if (draggingPinIndex === null && zoom > 1) panning = { x: e.clientX, y: e.clientY, pX: panX, pY: panY };
     });
 
     canvasA.addEventListener("pointermove", (e) => {
+      if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (gesture && ptrs.size === 2) { doPinch(); return; }
+      if (ignoreSingle) return;
+      if (panning) { panX = panning.pX + (e.clientX - panning.x); panY = panning.pY + (e.clientY - panning.y); applyZoom(); renderFrames(); return; }
       if (tapPending) { tapPending = getCanvasCoords(e, canvasA); showLoupe(tapPending); return; }
       if (draggingPinIndex === null) return;
       const pt = getCanvasCoords(e, canvasA);
@@ -1572,8 +1635,19 @@
       if (commit) commitTap(pt);
       return true;
     }
-    canvasA.addEventListener("pointerup", (e) => { if (!endTap(e, true)) releasePinDrag(e); });
-    canvasA.addEventListener("pointercancel", (e) => { if (!endTap(e, false)) releasePinDrag(e); });
+    function onPointerEnd(e, commit) {
+      ptrs.delete(e.pointerId);
+      panning = null;
+      if (ignoreSingle) {
+        if (ptrs.size < 2) gesture = null;
+        if (ptrs.size === 0) ignoreSingle = false;
+        hideLoupe();
+        return;
+      }
+      if (!endTap(e, commit)) releasePinDrag(e);
+    }
+    canvasA.addEventListener("pointerup", (e) => onPointerEnd(e, true));
+    canvasA.addEventListener("pointercancel", (e) => onPointerEnd(e, false));
 
     function handleRefLengthUpdate(notify) {
       if (calibPoints.length === 2) {
@@ -1639,7 +1713,7 @@
       await processCurrentFrame();
     });
     // ---- 更新チェック：新しい版があれば画面下に表示し、タップで読み込み直す ----
-    const APP_VERSION = "v11";
+    const APP_VERSION = "v13";
     (async function checkUpdate() {
       try {
         const res = await fetch(location.pathname + "?chk=" + Date.now(), { cache: "no-store" });
