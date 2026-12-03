@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v18 iPhone対応</title>
+  <title>スイング動作解析 v19 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -300,7 +300,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v18</h1>
+  <h1>野球スイング動作解析 v19</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -341,6 +341,16 @@
     <button id="setHeadLineBtn">頭基準線</button>
     <button id="clearTrailBtn">軌跡クリア</button>
     <button id="togglePoseBtn" class="active">骨格: ON</button>
+    <button id="togglePoseBBtn">B骨格: OFF</button>
+    <select id="zoomTargetSelect" title="ズーム対象">
+      <option value="link">ズーム: A・B連動</option>
+      <option value="A">ズーム: A単独</option>
+      <option value="B">ズーム: B単独</option>
+    </select>
+    <select id="pinTargetSelect" title="重ね合わせ時のピン・打点の対象">
+      <option value="A">ピン対象: 動画A</option>
+      <option value="B">ピン対象: 動画B</option>
+    </select>
     <div class="num-box">
       <span>基準長(cm):</span>
       <input type="number" id="refLengthCmInput" value="84.5" min="1" max="500" step="0.1" />
@@ -419,6 +429,9 @@
       <div class="metric"><span>左膝角度</span><span class="val" id="leftKneeVal">--°</span></div>
       <div class="metric"><span>右膝角度</span><span class="val" id="rightKneeVal">--°</span></div>
       <div class="metric"><span>頭基準線ズレ</span><span class="val" id="headShiftVal">-- px</span></div>
+      <div class="metric"><span>B 左膝角度</span><span class="val" id="leftKneeBVal">--°</span></div>
+      <div class="metric"><span>B 右膝角度</span><span class="val" id="rightKneeBVal">--°</span></div>
+      <div class="metric"><span>B 定点ピン数</span><span class="val" id="pinCountBVal">0 点</span></div>
 
       <h2>定点ピン・追尾・区間（A→B）</h2>
       <div class="metric"><span>定点ピン数</span><span class="val" id="pinCountVal">0 点</span></div>
@@ -436,7 +449,7 @@
 
       <div class="hint">
         ・<strong>同期再生：</strong>A/Bそれぞれの開始位置を設定してから「再生」を押すと、設定した開始位置から同期再生します。<br />
-        ・<strong>部位追尾：</strong>ピン追加時の周辺画像を記憶して追尾し、黄色の軌跡を描きます。ズレたピンはドラッグで手動修正できます。
+        ・<strong>部位追尾：</strong>ピン追加時の周辺画像を記憶して追尾し、黄色の軌跡を描きます。ズレたピンはドラッグで手動修正できます。<br />・<strong>ズーム：</strong>ピンチ（PCはホイール）で拡大、拡大中は1本指で移動。「ズーム」で A・B連動 / A単独 / B単独 を切替。2画面ではタッチした画面が対象（連動時は両方）。<br />・<strong>動画B：</strong>「B骨格」で骨格表示（ONの間だけ読み込み・解析します）。ピン・打点は、2画面なら動画Bの画面をタップ、重ね合わせなら「ピン対象」で動画Bを選びます。
       </div>
 
       <details class="hint" style="margin-top:12px">
@@ -539,6 +552,12 @@
     const pinToWristVal = document.getElementById("pinToWristVal");
     const spanDistVal = document.getElementById("spanDistVal");
     const statusNote = document.getElementById("statusNote");
+    const leftKneeBVal = document.getElementById("leftKneeBVal");
+    const rightKneeBVal = document.getElementById("rightKneeBVal");
+    const pinCountBVal = document.getElementById("pinCountBVal");
+    const togglePoseBBtn = document.getElementById("togglePoseBBtn");
+    const zoomTargetSelect = document.getElementById("zoomTargetSelect");
+    const pinTargetSelect = document.getElementById("pinTargetSelect");
 
     let showPose = true;
     let trackPins = true;
@@ -563,6 +582,14 @@
 
     // pins: { x, y, label, trail: [{x,y}], template: Object|null }
     let pins = [];
+    let pinsB = [];                 // 動画B用の定点ピン
+    let currentLandmarksB = null;
+    let wristTrailB = [];
+    let showPoseB = false;          // 既定OFF：2つ目の骨格モデルは必要なときだけ読み込む（負荷対策）
+    let poseB = null, poseBFailed = false, poseBBusy = false, poseBQueued = false, poseBReady = false;
+    const POSE_B_COMPLEXITY = 1;    // 重い場合は0（軽量モデル）にすると速くなる
+    const viewA = { z: 1, x: 0, y: 0 }, viewB = { z: 1, x: 0, y: 0 }; // ズーム：z=倍率、x,y=表示範囲の左上（canvas座標）
+    let K = 1;                      // 描画時の拡大補正（線・点の太さを一定に保つ）
     let spanStart = null;
     let spanEnd = null;
 
@@ -660,26 +687,32 @@
     }
 
     // 現在の動画AフレームをオフスクリーンCanvasに展開してパッチ取得・追尾を行う
-    let patchStamp = "";
+    // 追尾・パッチ取得の対象（A/B）。S を切り替えて同じ関数を共用する（同期処理のみなので安全）
+    const workCanvasB = document.createElement("canvas");
+    const srcA = { video: videoA, work: patchWorkCanvas, wctx: patchWorkCtx, stamp: "", get pins() { return pins; } };
+    const srcB = { video: videoB, work: workCanvasB, wctx: workCanvasB.getContext("2d", { willReadFrequently: true }), stamp: "", get pins() { return pinsB; } };
+    let S = srcA;
+    function runOn(src, fn) { const prev = S; S = src; try { return fn(); } finally { S = prev; } }
     function syncPatchSource() {
-      if (!videoA.videoWidth || !canvasA.width || !canvasA.height) return false;
-      const stamp = `${videoA.currentTime}|${canvasA.width}x${canvasA.height}`;
-      if (stamp === patchStamp) return true; // 同じコマならコピー済み
-      if (patchWorkCanvas.width !== canvasA.width) patchWorkCanvas.width = canvasA.width;
-      if (patchWorkCanvas.height !== canvasA.height) patchWorkCanvas.height = canvasA.height;
-      patchWorkCtx.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
-      patchStamp = stamp;
+      if (!S.video.videoWidth || !canvasA.width || !canvasA.height) return false;
+      const stamp = `${S.video.currentTime}|${canvasA.width}x${canvasA.height}`;
+      if (stamp === S.stamp) return true; // 同じコマならコピー済み
+      if (S.work.width !== canvasA.width) S.work.width = canvasA.width;
+      if (S.work.height !== canvasA.height) S.work.height = canvasA.height;
+      S.wctx.drawImage(S.video, 0, 0, canvasA.width, canvasA.height);
+      S.stamp = stamp;
       return true;
     }
-    videoA.addEventListener("loadedmetadata", () => { patchStamp = ""; });
+    videoA.addEventListener("loadedmetadata", () => { srcA.stamp = ""; });
+    videoB.addEventListener("loadedmetadata", () => { srcB.stamp = ""; });
 
     // ---- 部位追尾 v9：速度予測・探索範囲の自動拡大・2枚のテンプレート・コマ履歴 ----
     const TPL_HALF = 16;
     function currentFrameIndex() {
-      return Math.round((videoA.currentTime || 0) * Math.max(1, Number(fpsInput.value) || 120));
+      return Math.round((S.video.currentTime || 0) * Math.max(1, Number(fpsInput.value) || 120));
     }
     function grayOf(x0, y0, w, h) {
-      const d = patchWorkCtx.getImageData(x0, y0, w, h).data;
+      const d = S.wctx.getImageData(x0, y0, w, h).data;
       const g = new Uint8Array(w * h);
       for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (d[j] + d[j + 1] + d[j + 2]) / 3;
       return g;
@@ -688,14 +721,14 @@
       if (!syncPatchSource()) return null;
       const x0 = Math.max(0, Math.round(cx - halfSize));
       const y0 = Math.max(0, Math.round(cy - halfSize));
-      const w = Math.min(patchWorkCanvas.width - x0, halfSize * 2);
-      const h = Math.min(patchWorkCanvas.height - y0, halfSize * 2);
+      const w = Math.min(S.work.width - x0, halfSize * 2);
+      const h = Math.min(S.work.height - y0, halfSize * 2);
       if (w < 8 || h < 8) return null;
       return { g: grayOf(x0, y0, w, h), w, h, ox: cx - x0, oy: cy - y0 };
     }
     // 予測位置(cx,cy)の周囲Rピクセルを粗く(2px刻み)→細かく(1px刻み)探索
     function trackWithTemplate(tpl, cx, cy, R) {
-      const W = patchWorkCanvas.width, H = patchWorkCanvas.height;
+      const W = S.work.width, H = S.work.height;
       const minX = Math.max(0, Math.round(cx - tpl.ox - R)), maxX = Math.min(W - tpl.w, Math.round(cx - tpl.ox + R));
       const minY = Math.max(0, Math.round(cy - tpl.oy - R)), maxY = Math.min(H - tpl.h, Math.round(cy - tpl.oy + R));
       if (maxX < minX || maxY < minY) return null;
@@ -776,7 +809,7 @@
       pin.hist[f] = { x: pin.x, y: pin.y, lost: false };
     }
     function updateTrackedPins() {
-      if (pins.length === 0) return;
+      if (S.pins.length === 0) return;
       const fps = Math.max(1, Number(fpsInput.value) || 120);
       const fi = currentFrameIndex();
       const maxGap = Math.max(4, Math.round(0.12 * fps));
@@ -788,7 +821,7 @@
           statusNote.textContent = `P${pin.label} を見失いました（赤表示）。ドラッグで位置を直すと、以降を再追尾します。バット先端は、速くて体の陰に隠れるため、「先端を手動打点」（打点間隔を2〜3コマにすると楽です）が確実です。`;
         }
       };
-      for (const pin of pins) {
+      for (const pin of S.pins) {
         if (pin.manual) {
           const mp = manualPos(pin, fi);
           if (mp) { pin.x = mp.x; pin.y = mp.y; }
@@ -828,6 +861,77 @@
         pin.lastFrame = fi;
         pin.hist[fi] = { x: pin.x, y: pin.y, lost: pin.lost };
       }
+    }
+
+
+    // ---- 動画B：骨格（別インスタンス・必要時のみ生成）と定点ピン追尾 ----
+    const DA = { isA: true, tag: "", trailColor: "#00f5d4", bone: "#4ea8de", joint: "#ff6b6b", pinColor: "#ffbe0b",
+      get lm() { return currentLandmarks; }, get trail() { return wristTrail; }, get pins() { return pins; }, get show() { return showPose; } };
+    const DB = { isA: false, tag: "B", trailColor: "#f15bb5", bone: "#ffa94d", joint: "#74c0fc", pinColor: "#f72585",
+      get lm() { return currentLandmarksB; }, get trail() { return wristTrailB; }, get pins() { return pinsB; }, get show() { return showPoseB; } };
+    function ensurePoseB() {
+      if (poseB || poseBFailed) return poseB;
+      try {
+        statusNote.textContent = "動画Bの骨格モデルを準備中です…（初回は少し時間がかかります）";
+        poseB = new Pose({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}` });
+        poseB.setOptions({ modelComplexity: POSE_B_COMPLEXITY, smoothLandmarks: true, enableSegmentation: false,
+          minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+        poseB.onResults(handlePoseResultsB);
+      } catch (err) {
+        console.error(err); poseB = null; poseBFailed = true;
+        statusNote.textContent = "動画Bの骨格モデルを作成できませんでした（動画Aの機能は使えます）。";
+      }
+      return poseB;
+    }
+    function releasePoseB() { // OFFにしたらメモリを解放する
+      if (poseB && !poseBBusy) { try { poseB.close && poseB.close(); } catch (err) {} poseB = null; poseBReady = false; }
+    }
+    function handlePoseResultsB(results) {
+      currentLandmarksB = results.poseLandmarks || null;
+      const w = getWristMidpointPx(currentLandmarksB);
+      if (w) { wristTrailB.push(w); if (wristTrailB.length > 240) wristTrailB.shift(); }
+      if (!poseBReady) { poseBReady = true; statusNote.textContent = READY_MSG; }
+      renderFrames();
+    }
+    // 動画Bの現在コマ：ピン追尾（同期）→骨格（非同期・処理中なら間引き）
+    async function processFrameB() {
+      if (!videoB.videoWidth) return;
+      if (!pinsB.length && !showPoseB) return;
+      runOn(srcB, updateTrackedPins);
+      if (showPoseB && !poseBFailed && ensurePoseB()) {
+        if (poseBBusy) { poseBQueued = true; return; }
+        poseBBusy = true;
+        try { await poseB.send({ image: videoB }); }
+        catch (err) {
+          console.error(err); poseBFailed = true; currentLandmarksB = null;
+          statusNote.textContent = "動画Bの骨格解析でエラーが発生しました。再読み込みしてください。";
+        }
+        poseBBusy = false;
+        const again = poseBQueued && videoB.paused && showPoseB;
+        poseBQueued = false;
+        if (again) { processFrameB(); return; } // 再生中は間引く。停止中は最後のコマまで追いつく
+      } else if (!showPoseB) { currentLandmarksB = null; }
+      renderFrames();
+    }
+
+    // ---- ズーム表示：Canvas内で元動画から直接切り出す（拡大しても粗くならず、CSS拡大より軽い） ----
+    function drawVideoView(ctx, video, v, ox, oy) {
+      const z = v.z;
+      ctx.drawImage(video, (-v.x + ox) * z, (-v.y + oy) * z, canvasA.width * z, canvasA.height * z);
+    }
+    function drawWithView(ctx, D, v, ox, oy) {
+      K = 1 / v.z;
+      ctx.save();
+      ctx.setTransform(v.z, 0, 0, v.z, (-v.x + ox) * v.z, (-v.y + oy) * v.z);
+      try { drawOverlays(ctx, D); } finally { ctx.restore(); K = 1; }
+    }
+    function toOwn(p, v, ox, oy) { return { x: v.x + p.x / v.z - ox, y: v.y + p.y / v.z - oy }; }
+    function toScreen(q, v, ox, oy) { return { x: (q.x - v.x + ox) * v.z, y: (q.y - v.y + oy) * v.z }; }
+    // 'A'|'B' → 追尾元・ズーム・ずれ（Bは重ね合わせ時のみ横/縦ズレを持つ）
+    function ctxFor(which) {
+      return which === "B"
+        ? { which, src: srcB, v: viewB, ox: viewMode === "overlay" ? offsetX : 0, oy: viewMode === "overlay" ? offsetY : 0 }
+        : { which: "A", src: srcA, v: viewA, ox: 0, oy: 0 };
     }
 
     function handlePoseResults(results) {
@@ -907,6 +1011,11 @@
       setText(frameVal, `${Math.round(t * fps)}`);
       setText(startAVal, `${startTimeA.toFixed(3)} s`);
       setText(startBVal, `${startTimeB.toFixed(3)} s`);
+      setText(pinCountBVal, `${pinsB.length} 点`);
+      const lB = currentLandmarksB ? calcAngleDeg(currentLandmarksB[23], currentLandmarksB[25], currentLandmarksB[27]) : null;
+      const rB = currentLandmarksB ? calcAngleDeg(currentLandmarksB[24], currentLandmarksB[26], currentLandmarksB[28]) : null;
+      setText(leftKneeBVal, lB ? `${lB.toFixed(1)}°` : "--°");
+      setText(rightKneeBVal, rB ? `${rB.toFixed(1)}°` : "--°");
 
       if (metersPerPixel === null) {
         setText(scaleVal, "未設定");
@@ -959,7 +1068,7 @@
       ctx.save();
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3 * K;
 
       ctx.beginPath();
       ctx.moveTo(x1, y1);
@@ -967,7 +1076,7 @@
       ctx.stroke();
 
       const angle = Math.atan2(y2 - y1, x2 - x1);
-      const headLen = 12;
+      const headLen = 12 * K;
       ctx.beginPath();
       ctx.moveTo(x2, y2);
       ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
@@ -976,22 +1085,23 @@
       ctx.fill();
 
       if (label) {
-        ctx.font = "bold 13px sans-serif";
-        ctx.fillText(label, (x1 + x2) / 2 + 6, (y1 + y2) / 2 - 6);
+        ctx.font = `bold ${13 * K}px sans-serif`;
+        ctx.fillText(label, (x1 + x2) / 2 + 6 * K, (y1 + y2) / 2 - 6 * K);
       }
       ctx.restore();
     }
 
-    function drawOverlaysOnA(ctx) {
+    function drawOverlays(ctx, D) {
+      if (D.isA) {
       // 基準長（スケール）
       if (calibPoints.length > 0) {
         ctx.save();
         ctx.strokeStyle = "#f77f00";
         ctx.fillStyle = "#fcbf49";
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.5 * K;
         for (const pt of calibPoints) {
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y, 5 * K, 0, Math.PI * 2);
           ctx.fill();
         }
         if (calibPoints.length === 2) {
@@ -1007,8 +1117,8 @@
       if (headReferenceX !== null) {
         ctx.save();
         ctx.strokeStyle = "#ffd166";
-        ctx.lineWidth = 2;
-        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 2 * K;
+        ctx.setLineDash([6 * K, 6 * K]);
         ctx.beginPath();
         ctx.moveTo(headReferenceX, 0);
         ctx.lineTo(headReferenceX, canvasA.height);
@@ -1016,39 +1126,40 @@
         ctx.restore();
       }
 
+      }
       // 手元軌跡
-      if (wristTrail.length > 1) {
+      if (D.trail.length > 1) {
         ctx.save();
-        ctx.strokeStyle = "#00f5d4";
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = D.trailColor;
+        ctx.lineWidth = 3 * K;
         ctx.beginPath();
-        ctx.moveTo(wristTrail[0].x, wristTrail[0].y);
-        for (let i = 1; i < wristTrail.length; i++) {
-          ctx.lineTo(wristTrail[i].x, wristTrail[i].y);
+        ctx.moveTo(D.trail[0].x, D.trail[0].y);
+        for (let i = 1; i < D.trail.length; i++) {
+          ctx.lineTo(D.trail[i].x, D.trail[i].y);
         }
         ctx.stroke();
         ctx.restore();
       }
 
       // 骨格描画
-      if (showPose && currentLandmarks && typeof drawConnectors === "function") {
-        drawConnectors(ctx, currentLandmarks, POSE_CONNECTIONS, {
-          color: "#4ea8de",
-          lineWidth: 3
+      if (D.show && D.lm && typeof drawConnectors === "function") {
+        drawConnectors(ctx, D.lm, POSE_CONNECTIONS, {
+          color: D.bone,
+          lineWidth: 3 * K
         });
-        drawLandmarks(ctx, currentLandmarks, {
-          color: "#ff6b6b",
-          lineWidth: 1,
-          radius: 3
+        drawLandmarks(ctx, D.lm, {
+          color: D.joint,
+          lineWidth: 1 * K,
+          radius: 3 * K
         });
       }
 
       // 定点ピンと追尾軌跡
-      for (const p of pins) {
+      for (const p of D.pins) {
         ctx.save();
         if (p.trail && p.trail.length > 1) {
-          ctx.strokeStyle = "#ffbe0b";
-          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = D.pinColor;
+          ctx.lineWidth = 2.5 * K;
           ctx.beginPath();
           ctx.moveTo(p.trail[0].x, p.trail[0].y);
           for (let i = 1; i < p.trail.length; i++) {
@@ -1057,43 +1168,45 @@
           ctx.stroke();
         }
         ctx.strokeStyle = "#ffffff";
-        ctx.fillStyle = p.lost ? "#ff595e" : "#ffbe0b";
-        ctx.lineWidth = 2;
+        ctx.fillStyle = p.lost ? "#ff595e" : D.pinColor;
+        ctx.lineWidth = 2 * K;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, 7 * K, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = "#fff";
-        ctx.font = "bold 13px sans-serif";
-        ctx.fillText(`P${p.label}${p.lost ? " 要確認" : ""}`, p.x + 10, p.y - 6);
+        ctx.font = `bold ${13 * K}px sans-serif`;
+        ctx.fillText(`P${D.tag}${p.label}${p.lost ? " 要確認" : ""}`, p.x + 10 * K, p.y - 6 * K);
         ctx.restore();
       }
 
+      if (D.isA) {
       // 区間 A -> B
       if (spanStart) {
         ctx.save();
         ctx.fillStyle = "#8ac926";
         ctx.beginPath();
-        ctx.arc(spanStart.x, spanStart.y, 6, 0, Math.PI * 2);
+        ctx.arc(spanStart.x, spanStart.y, 6 * K, 0, Math.PI * 2);
         ctx.fill();
-        ctx.font = "bold 13px sans-serif";
-        ctx.fillText("A", spanStart.x + 8, spanStart.y + 4);
+        ctx.font = `bold ${13 * K}px sans-serif`;
+        ctx.fillText("A", spanStart.x + 8 * K, spanStart.y + 4 * K);
         ctx.restore();
       }
       if (spanEnd) {
         ctx.save();
         ctx.fillStyle = "#ff595e";
         ctx.beginPath();
-        ctx.arc(spanEnd.x, spanEnd.y, 6, 0, Math.PI * 2);
+        ctx.arc(spanEnd.x, spanEnd.y, 6 * K, 0, Math.PI * 2);
         ctx.fill();
-        ctx.font = "bold 13px sans-serif";
-        ctx.fillText("B", spanEnd.x + 8, spanEnd.y + 4);
+        ctx.font = `bold ${13 * K}px sans-serif`;
+        ctx.fillText("B", spanEnd.x + 8 * K, spanEnd.y + 4 * K);
         ctx.restore();
       }
       if (spanStart && spanEnd) {
         const d = Math.hypot(spanEnd.x - spanStart.x, spanEnd.y - spanStart.y);
         drawArrowLine(ctx, spanStart.x, spanStart.y, spanEnd.x, spanEnd.y, "#ff9f1c", formatDistance(d));
       }
+          }
     }
 
     const phoneMQ = window.matchMedia("(max-width: 900px)");
@@ -1106,6 +1219,8 @@
     function renderFramesNow() {
       updateSeekBars();
       if (!videoA.videoWidth || !videoA.videoHeight) return;
+      const W = canvasA.width, H = canvasA.height;
+      const bReady = !!videoB.src && videoB.readyState >= 2;
 
       if (viewMode === "dual") {
         stage.classList.add("dual-mode");
@@ -1115,16 +1230,17 @@
         // 横長動画×スマホ（縦持ち・横持ちとも）は上下に並べる。縦動画は左右2画面
         stage.classList.toggle("stack", videoA.videoWidth > videoA.videoHeight && phoneMQ.matches);
 
-        ctxA.clearRect(0, 0, canvasA.width, canvasA.height);
-        ctxA.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
-        drawOverlaysOnA(ctxA);
+        ctxA.clearRect(0, 0, W, H);
+        drawVideoView(ctxA, videoA, viewA, 0, 0);
+        drawWithView(ctxA, DA, viewA, 0, 0);
 
-        ctxB.clearRect(0, 0, canvasB.width, canvasB.height);
-        if (videoB.src && videoB.readyState >= 2) {
-          ctxB.drawImage(videoB, 0, 0, canvasB.width, canvasB.height);
+        ctxB.clearRect(0, 0, W, H);
+        if (bReady) {
+          drawVideoView(ctxB, videoB, viewB, 0, 0);
+          drawWithView(ctxB, DB, viewB, 0, 0);
         } else {
           ctxB.fillStyle = "#141c28";
-          ctxB.fillRect(0, 0, canvasB.width, canvasB.height);
+          ctxB.fillRect(0, 0, W, H);
           ctxB.fillStyle = "#9fb0c7";
           ctxB.font = "15px sans-serif";
           ctxB.fillText(videoB.src ? "動画B フレーム読込中..." : "動画B未選択", 20, 36);
@@ -1133,16 +1249,16 @@
         stage.classList.remove("dual-mode");
         canvasB.style.display = "none";
 
-        ctxA.clearRect(0, 0, canvasA.width, canvasA.height);
-        ctxA.drawImage(videoA, 0, 0, canvasA.width, canvasA.height);
-
-        if (videoB.src && videoB.readyState >= 2 && overlayAlpha > 0) {
+        ctxA.clearRect(0, 0, W, H);
+        drawVideoView(ctxA, videoA, viewA, 0, 0);
+        if (bReady && overlayAlpha > 0) {
           ctxA.save();
           ctxA.globalAlpha = overlayAlpha;
-          ctxA.drawImage(videoB, offsetX, offsetY, canvasA.width, canvasA.height);
+          drawVideoView(ctxA, videoB, viewB, offsetX, offsetY);
           ctxA.restore();
         }
-        drawOverlaysOnA(ctxA);
+        drawWithView(ctxA, DA, viewA, 0, 0);
+        if (bReady && (pinsB.length || (showPoseB && currentLandmarksB))) drawWithView(ctxA, DB, viewB, offsetX, offsetY);
       }
 
       updateMetrics();
@@ -1195,6 +1311,7 @@
         return;
       }
       keepSyncDuringPlay();
+      processFrameB(); // Bは待たない（処理中なら間引き）
       await processCurrentFrame();
       requestAnimationFrame(loopDuringPlay);
     }
@@ -1278,6 +1395,7 @@
       calibBtn.classList.toggle("mode-active", activeMode === "calib");
       dotModeBtn.classList.toggle("mode-active", activeMode === "dot");
       canvasA.classList.toggle("picking", activeMode !== "none");
+      canvasB.classList.toggle("picking", activeMode !== "none");
 
       if (activeMode === "pin") {
         statusNote.textContent = "定点ピンモード：画面をタップ/クリックしてピンを追加（追尾ONなら周辺を自動追尾します）。";
@@ -1318,6 +1436,8 @@
       if (!file) return;
       videoB.pause();
       startTimeB = 0;
+      pinsB = []; currentLandmarksB = null; wristTrailB = []; srcB.stamp = "";
+      if (poseB && poseB.reset) { try { poseB.reset(); } catch (err) {} }
       if (videoB.dataset.url) URL.revokeObjectURL(videoB.dataset.url);
       videoB.dataset.url = URL.createObjectURL(file);
       videoB.muted = true;
@@ -1348,6 +1468,7 @@
 
     videoB.addEventListener("seeked", () => {
       renderFrames();
+      processFrameB();
     });
 
     videoA.addEventListener("seeked", async () => {
@@ -1497,13 +1618,14 @@
     pinModeBtn.addEventListener("click", () => setMode("pin"));
     dotModeBtn.addEventListener("click", () => setMode("dot"));
     dotUndoBtn.addEventListener("click", () => {
-      const pin = pins.find((q) => q.manual);
+      const src = lastDotWhich === "B" ? srcB : srcA;
+      const pin = src.pins.find((q) => q.manual);
       if (!pin || !pin.order || !pin.order.length) return;
-      const f = pin.order.pop(), cur = currentFrameIndex();
+      const f = pin.order.pop(), cur = runOn(src, currentFrameIndex);
       delete pin.hist[f];
       rebuildManualTrail(pin);
-      stepFrame(f - cur); // 取り消した打点のコマに戻る
-      if (f === cur) { updateTrackedPins(); renderFrames(); }
+      stepFrame(f - cur); // 取り消した打点のコマに戻る（Bは同期して動く）
+      if (f === cur) { runOn(src, updateTrackedPins); renderFrames(); }
       statusNote.textContent = `打点を1つ取り消しました（${f}コマ目に戻りました）。`;
     });
 
@@ -1522,10 +1644,10 @@
     loupe.style.cssText = "position:absolute;top:8px;left:8px;width:112px;height:112px;border:2px solid #ffbe0b;border-radius:50%;background:#000;pointer-events:none;z-index:5;display:none;";
     stage.appendChild(loupe);
     const loupeCtx = loupe.getContext("2d");
-    function showLoupe(pt) {
+    function showLoupe(pt, cv = canvasA) {
       const z = 28; // 元画像の28px四方を約4倍で表示
       loupeCtx.clearRect(0, 0, 112, 112);
-      loupeCtx.drawImage(canvasA, pt.x - z / 2, pt.y - z / 2, z, z, 0, 0, 112, 112);
+      loupeCtx.drawImage(cv, pt.x - z / 2, pt.y - z / 2, z, z, 0, 0, 112, 112);
       loupeCtx.strokeStyle = "#ffbe0b";
       loupeCtx.lineWidth = 1;
       loupeCtx.beginPath();
@@ -1540,58 +1662,60 @@
     function hideLoupe() { loupe.style.display = "none"; }
     let tapPending = null;
 
-    // ---- ピンチ拡大：縦横比は保ったまま拡大し、動画エリアの縦も伸ばす（重ね合わせ表示のみ） ----
-    let zoom = 1, panX = 0, panY = 0, gesture = null, panning = null, ignoreSingle = false;
+    // ---- ズーム操作：A単独 / B単独 / A・B連動。ピンチ・ホイールで拡大、拡大中は1本指で移動 ----
+    let gesture = null, panning = null, ignoreSingle = false, draggingPin = null, lastDotWhich = "A";
     const ptrs = new Map();
     const zoomResetBtn = document.createElement("button");
     zoomResetBtn.textContent = "拡大を解除";
     zoomResetBtn.style.cssText = "position:absolute;right:8px;bottom:8px;z-index:6;min-height:34px;padding:0 12px;font-size:0.8rem;display:none;";
     stage.appendChild(zoomResetBtn);
-    function applyZoom() {
-      zoom = Math.max(1, Math.min(4, zoom));
-      if (zoom === 1) {
-        panX = 0; panY = 0;
-        stage.style.height = "";
-        canvasA.style.transform = "";
-        zoomResetBtn.style.display = "none";
-        return;
-      }
-      const w = canvasA.offsetWidth, h = canvasA.offsetHeight;
-      const maxH = window.innerHeight * (window.innerHeight > window.innerWidth ? 0.55 : 0.92);
-      stage.style.height = Math.round(Math.min(maxH, h * zoom)) + "px";
-      const sw = stage.clientWidth, sh = stage.clientHeight;
-      const x0 = canvasA.offsetLeft, y0 = canvasA.offsetTop;
-      panX = w * zoom <= sw ? (sw - w * zoom) / 2 - x0 : Math.min(-x0, Math.max(sw - w * zoom - x0, panX));
-      panY = h * zoom <= sh ? (sh - h * zoom) / 2 - y0 : Math.min(-y0, Math.max(sh - h * zoom - y0, panY));
-      canvasA.style.transformOrigin = "0 0";
-      canvasA.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
-      zoomResetBtn.style.display = "block";
+    const ZMAX = 6;
+    function clampView(v) {
+      const W = canvasA.width, H = canvasA.height;
+      v.z = Math.max(1, Math.min(ZMAX, v.z));
+      v.x = Math.max(0, Math.min(W - W / v.z, v.x));
+      v.y = Math.max(0, Math.min(H - H / v.z, v.y));
     }
-    function resetZoom() { zoom = 1; applyZoom(); }
+    function setViews(ts, z, x, y) {
+      const nv = { z, x, y };
+      clampView(nv);
+      for (const t of ts) Object.assign(t, nv);
+      zoomResetBtn.style.display = (viewA.z > 1 || viewB.z > 1) ? "block" : "none";
+      renderFrames();
+    }
+    function zoomTargets(cv) {
+      const t = zoomTargetSelect.value;
+      if (t === "link") return [viewA, viewB];
+      if (viewMode === "dual") return [cv === canvasB ? viewB : viewA]; // 2画面ではタッチした画面
+      return [t === "B" ? viewB : viewA];
+    }
+    function pointerTarget(cv) { return viewMode === "dual" ? (cv === canvasB ? "B" : "A") : pinTargetSelect.value; }
+    function resetZoom() { setViews([viewA, viewB], 1, 0, 0); }
     zoomResetBtn.addEventListener("click", resetZoom);
     zoomResetBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-    viewModeSelect.addEventListener("change", resetZoom);
     videoA.addEventListener("loadedmetadata", resetZoom);
-    window.addEventListener("resize", () => { if (zoom > 1) resetZoom(); });
-    function pinchInfo() {
+    function pinchInfo(cv) {
       const [a, b] = [...ptrs.values()];
-      const r = stage.getBoundingClientRect();
-      return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top };
+      const m = getCanvasCoords({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }, cv);
+      return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: m.x, my: m.y };
     }
-    function startPinch() {
-      tapPending = null; hideLoupe(); draggingPinIndex = null; panning = null; ignoreSingle = true;
-      if (viewMode !== "overlay") return;
-      const g = pinchInfo();
-      const x0 = canvasA.offsetLeft, y0 = canvasA.offsetTop;
-      gesture = { d0: g.d, z0: zoom, cx: (g.mx - x0 - panX) / zoom, cy: (g.my - y0 - panY) / zoom };
+    function startPinch(cv) {
+      tapPending = null; hideLoupe(); draggingPin = null; panning = null; ignoreSingle = true;
+      const ts = zoomTargets(cv), g = pinchInfo(cv), v = ts[0];
+      gesture = { cv, ts, d0: g.d, z0: v.z, qx: v.x + g.mx / v.z, qy: v.y + g.my / v.z };
     }
     function doPinch() {
-      const g = pinchInfo();
-      zoom = Math.max(1, Math.min(4, gesture.z0 * g.d / gesture.d0));
-      panX = g.mx - canvasA.offsetLeft - gesture.cx * zoom;
-      panY = g.my - canvasA.offsetTop - gesture.cy * zoom;
-      applyZoom();
-      renderFrames();
+      const g = pinchInfo(gesture.cv);
+      const z = Math.max(1, Math.min(ZMAX, gesture.z0 * g.d / gesture.d0));
+      setViews(gesture.ts, z, gesture.qx - g.mx / z, gesture.qy - g.my / z);
+    }
+    for (const cv of [canvasA, canvasB]) {
+      cv.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const ts = zoomTargets(cv), v = ts[0], p = getCanvasCoords(e, cv);
+        const z = Math.max(1, Math.min(ZMAX, v.z * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+        setViews(ts, z, v.x + p.x / v.z - p.x / z, v.y + p.y / v.z - p.y / z);
+      }, { passive: false });
     }
 
     function getCanvasCoords(e, targetCanvas) {
@@ -1604,32 +1728,42 @@
       };
     }
 
-    function commitTap(pt) {
+    function commitTap(t) {
+      const w = activeMode === "calib" ? "A" : t.which;
+      if (activeMode === "calib" && viewMode === "dual" && t.which === "B") {
+        statusNote.textContent = "基準長は動画A側の画面でタップしてください。";
+        return;
+      }
+      const c = ctxFor(w);
+      const pt = toOwn(t.p, c.v, c.ox, c.oy); // 画面位置 → 各動画の座標
+      const arr = w === "B" ? pinsB : pins, tag = w === "B" ? "B" : "";
+
       if (activeMode === "pin") {
-        const tpl = captureTemplatePatch(pt.x, pt.y);
-        const f0 = currentFrameIndex();
-        pins.push({
-          x: pt.x, y: pt.y, label: pins.length + 1, trail: [{ x: pt.x, y: pt.y }],
+        const tpl = runOn(c.src, () => captureTemplatePatch(pt.x, pt.y));
+        const f0 = runOn(c.src, currentFrameIndex);
+        arr.push({
+          x: pt.x, y: pt.y, label: arr.length + 1, trail: [{ x: pt.x, y: pt.y }],
           template: tpl, recent: tpl, vx: 0, vy: 0, lost: false, lostCount: 0, notified: false,
           lastFrame: f0, hist: { [f0]: { x: pt.x, y: pt.y, lost: false } }
         });
-        statusNote.textContent = `定点ピン P${pins.length} を追加しました。バット先端など速い部位は、0.25x以下かコマ送りで追尾すると安定します。`;
+        statusNote.textContent = `定点ピン P${tag}${arr.length} を追加しました。バット先端など速い部位は、0.25x以下かコマ送りで追尾すると安定します。`;
         renderFrames();
         return;
       }
 
       if (activeMode === "dot") {
-        const f = currentFrameIndex();
-        let pin = pins.find((q) => q.manual);
+        lastDotWhich = w;
+        const f = runOn(c.src, currentFrameIndex);
+        let pin = arr.find((q) => q.manual);
         if (!pin) {
-          pin = { x: pt.x, y: pt.y, label: pins.length + 1, trail: [], template: null, manual: true,
+          pin = { x: pt.x, y: pt.y, label: arr.length + 1, trail: [], template: null, manual: true,
                   vx: 0, vy: 0, lost: false, lostCount: 0, notified: false, lastFrame: f, hist: {} };
-          pins.push(pin);
+          arr.push(pin);
         }
         pin.x = pt.x; pin.y = pt.y;
         setManualKey(pin, f, pt.x, pt.y);
         const stepN = Number(dotStepSelect.value) || 1;
-        statusNote.textContent = `P${pin.label} 打点 ${Object.keys(pin.hist).length}点目（${f}コマ目）。${stepN}コマ進みます。薄い位置（予測）を目安に、先端をタップしてください。`;
+        statusNote.textContent = `P${tag}${pin.label} 打点 ${Object.keys(pin.hist).length}点目（${f}コマ目）。${stepN}コマ進みます。薄い位置（予測）を目安に、先端をタップしてください。`;
         stepFrame(stepN);
         return;
       }
@@ -1644,81 +1778,88 @@
           setMode("none");
           renderFrames();
         }
-        return;
       }
-
     }
 
-    canvasA.addEventListener("pointerdown", (e) => {
-      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (ptrs.size === 2) { startPinch(); return; }
-      if (ptrs.size > 2 || ignoreSingle) return;
-      const pt = getCanvasCoords(e, canvasA);
-      if (activeMode === "pin" || activeMode === "dot" || activeMode === "calib") {
-        tapPending = pt;
-        canvasA.setPointerCapture(e.pointerId);
-        showLoupe(pt);
-        return;
-      }
-      // 通常モード時は既存ピンのドラッグ手動修正を許可
-      for (let i = pins.length - 1; i >= 0; i--) {
-        if (Math.hypot(pt.x - pins[i].x, pt.y - pins[i].y) <= 24) { // 指でも掴めるよう広めに
-          draggingPinIndex = i;
-          canvasA.setPointerCapture(e.pointerId);
-          break;
+    // 指の位置にある既存ピンを探す（重ね合わせではB→Aの順）
+    function findPin(p, cv) {
+      const list = viewMode === "dual" ? [cv === canvasB ? "B" : "A"] : ["B", "A"];
+      for (const w of list) {
+        const c = ctxFor(w), arr = w === "B" ? pinsB : pins;
+        for (let i = arr.length - 1; i >= 0; i--) {
+          const sp = toScreen(arr[i], c.v, c.ox, c.oy);
+          if (Math.hypot(p.x - sp.x, p.y - sp.y) <= 24) return { which: w, pin: arr[i] }; // 指でも掴めるよう広めに
         }
       }
-      if (draggingPinIndex === null && zoom > 1) panning = { x: e.clientX, y: e.clientY, pX: panX, pY: panY };
-    });
+      return null;
+    }
 
-    canvasA.addEventListener("pointermove", (e) => {
-      if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (gesture && ptrs.size === 2) { doPinch(); return; }
-      if (ignoreSingle) return;
-      if (panning) { panX = panning.pX + (e.clientX - panning.x); panY = panning.pY + (e.clientY - panning.y); applyZoom(); renderFrames(); return; }
-      if (tapPending) { tapPending = getCanvasCoords(e, canvasA); showLoupe(tapPending); return; }
-      if (draggingPinIndex === null) return;
-      const pt = getCanvasCoords(e, canvasA);
-      showLoupe(pt);
-      const pin = pins[draggingPinIndex];
-      pin.x = pt.x;
-      pin.y = pt.y;
-      pin.trail.push({ x: pin.x, y: pin.y });
-      resetPinAt(pin);
-      renderFrames();
-    });
-
-    function releasePinDrag(e) {
-      if (draggingPinIndex !== null) {
-        draggingPinIndex = null;
-        if (e && canvasA.hasPointerCapture(e.pointerId)) {
-          canvasA.releasePointerCapture(e.pointerId);
+    function attachPointer(cv) {
+      cv.addEventListener("pointerdown", (e) => {
+        ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (ptrs.size === 2) { startPinch(cv); return; }
+        if (ptrs.size > 2 || ignoreSingle) return;
+        const p = getCanvasCoords(e, cv);
+        if (activeMode === "pin" || activeMode === "dot" || activeMode === "calib") {
+          tapPending = { p, cv, which: pointerTarget(cv) };
+          cv.setPointerCapture(e.pointerId);
+          showLoupe(p, cv);
+          return;
         }
-      }
-    }
+        // 通常モード時は既存ピンのドラッグ手動修正を許可
+        const hit = findPin(p, cv);
+        if (hit) {
+          draggingPin = hit;
+          cv.setPointerCapture(e.pointerId);
+        } else {
+          const ts = zoomTargets(cv), v = ts[0];
+          if (v.z > 1) panning = { ts, p0: p, vx: v.x, vy: v.y, z: v.z };
+        }
+      });
 
-    function endTap(e, commit) {
-      hideLoupe();
-      if (!tapPending) return false;
-      const pt = tapPending;
-      tapPending = null;
-      if (canvasA.hasPointerCapture(e.pointerId)) canvasA.releasePointerCapture(e.pointerId);
-      if (commit) commitTap(pt);
-      return true;
-    }
-    function onPointerEnd(e, commit) {
-      ptrs.delete(e.pointerId);
-      panning = null;
-      if (ignoreSingle) {
-        if (ptrs.size < 2) gesture = null;
-        if (ptrs.size === 0) ignoreSingle = false;
+      cv.addEventListener("pointermove", (e) => {
+        if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (gesture && ptrs.size === 2) { doPinch(); return; }
+        if (ignoreSingle) return;
+        if (panning) {
+          const p = getCanvasCoords(e, cv);
+          setViews(panning.ts, panning.z, panning.vx - (p.x - panning.p0.x) / panning.z, panning.vy - (p.y - panning.p0.y) / panning.z);
+          return;
+        }
+        if (tapPending) { tapPending.p = getCanvasCoords(e, cv); showLoupe(tapPending.p, cv); return; }
+        if (!draggingPin) return;
+        const p = getCanvasCoords(e, cv), c = ctxFor(draggingPin.which), q = toOwn(p, c.v, c.ox, c.oy), pin = draggingPin.pin;
+        showLoupe(p, cv);
+        pin.x = q.x;
+        pin.y = q.y;
+        pin.trail.push({ x: q.x, y: q.y });
+        runOn(c.src, () => resetPinAt(pin));
+        renderFrames();
+      });
+
+      const onEnd = (e, commit) => {
+        ptrs.delete(e.pointerId);
+        panning = null;
         hideLoupe();
-        return;
-      }
-      if (!endTap(e, commit)) releasePinDrag(e);
+        if (ignoreSingle) {
+          if (ptrs.size < 2) gesture = null;
+          if (ptrs.size === 0) ignoreSingle = false;
+          return;
+        }
+        if (cv.hasPointerCapture(e.pointerId)) cv.releasePointerCapture(e.pointerId);
+        if (tapPending) {
+          const t = tapPending;
+          tapPending = null;
+          if (commit) commitTap(t);
+          return;
+        }
+        draggingPin = null;
+      };
+      cv.addEventListener("pointerup", (e) => onEnd(e, true));
+      cv.addEventListener("pointercancel", (e) => onEnd(e, false));
     }
-    canvasA.addEventListener("pointerup", (e) => onPointerEnd(e, true));
-    canvasA.addEventListener("pointercancel", (e) => onPointerEnd(e, false));
+    attachPointer(canvasA);
+    attachPointer(canvasB);
 
     function handleRefLengthUpdate(notify) {
       if (calibPoints.length === 2) {
@@ -1754,9 +1895,10 @@
 
     clearPinsSpanBtn.addEventListener("click", () => {
       pins = [];
+      pinsB = [];
       spanStart = null;
       spanEnd = null;
-      statusNote.textContent = "定点ピンと区間(A→B)をクリアしました。";
+      statusNote.textContent = "定点ピン（A・B）と区間(A→B)をクリアしました。";
       renderFrames();
     });
 
@@ -1769,7 +1911,8 @@
 
     clearTrailBtn.addEventListener("click", () => {
       wristTrail = [];
-      for (const p of pins) {
+      wristTrailB = [];
+      for (const p of pins.concat(pinsB)) {
         p.trail = [{ x: p.x, y: p.y }];
       }
       prevWristSample = null;
@@ -1783,8 +1926,22 @@
       togglePoseBtn.classList.toggle("active", showPose);
       await processCurrentFrame();
     });
+    togglePoseBBtn.addEventListener("click", () => {
+      showPoseB = !showPoseB;
+      togglePoseBBtn.textContent = `B骨格: ${showPoseB ? "ON" : "OFF"}`;
+      togglePoseBBtn.classList.toggle("active", showPoseB);
+      if (showPoseB) {
+        poseBFailed = false;
+        if (!videoB.src) statusNote.textContent = "動画Bを読み込むと骨格を解析します。";
+      } else {
+        currentLandmarksB = null; wristTrailB = [];
+        releasePoseB();
+      }
+      processFrameB();
+      renderFrames();
+    });
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v18";
+    const APP_VERSION = "v19";
     let lastCheck = 0, updateShown = false;
     async function checkUpdate() {
       if (updateShown || Date.now() - lastCheck < 15000) return;
@@ -1819,7 +1976,7 @@
       try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify({
           fps: fpsInput.value, cap: captureFpsInput.value, ref: refLengthCmInput.value, speed: speedRateSelect.value,
-          view: viewModeSelect.value, alpha: overlayAlphaInput.value
+          view: viewModeSelect.value, alpha: overlayAlphaInput.value, zt: zoomTargetSelect.value, pt: pinTargetSelect.value
         }));
       } catch (e) { /* 保存できなくても動作に影響なし */ }
     }
@@ -1833,6 +1990,8 @@
         if (Number(s.ref) > 0 && Number(s.ref) <= 500) refLengthCmInput.value = s.ref;
         if (has(speedRateSelect, s.speed)) speedRateSelect.value = s.speed;
         if (has(viewModeSelect, s.view)) { viewModeSelect.value = s.view; viewMode = s.view; }
+        if (has(zoomTargetSelect, s.zt)) zoomTargetSelect.value = s.zt;
+        if (has(pinTargetSelect, s.pt)) pinTargetSelect.value = s.pt;
         if (Number(s.alpha) >= 0 && Number(s.alpha) <= 100) {
           overlayAlphaInput.value = s.alpha;
           overlayAlpha = Number(s.alpha) / 100;
@@ -1840,7 +1999,7 @@
         }
       } catch (e) { /* 壊れた保存値は無視 */ }
     }
-    [fpsInput, captureFpsInput, refLengthCmInput, speedRateSelect, viewModeSelect, overlayAlphaInput].forEach((el) => {
+    [fpsInput, captureFpsInput, refLengthCmInput, speedRateSelect, viewModeSelect, overlayAlphaInput, zoomTargetSelect, pinTargetSelect].forEach((el) => {
       el.addEventListener("change", saveSettings);
     });
     loadSettings();
