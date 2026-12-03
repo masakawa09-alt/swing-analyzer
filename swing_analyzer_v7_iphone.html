@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#11161f" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v9 iPhone対応</title>
+  <title>スイング動作解析 v10 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -254,7 +254,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v9</h1>
+  <h1>野球スイング動作解析 v10</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -1562,6 +1562,22 @@
       togglePoseBtn.classList.toggle("active", showPose);
       await processCurrentFrame();
     });
+    // ---- 更新チェック：新しい版があれば画面下に表示し、タップで読み込み直す ----
+    const APP_VERSION = "v10";
+    (async function checkUpdate() {
+      try {
+        const res = await fetch(location.pathname + "?chk=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) return;
+        const m = (await res.text()).match(/const APP_VERSION = "([^"]+)"/);
+        if (!m || m[1] === APP_VERSION) return;
+        const bar = document.createElement("button");
+        bar.textContent = `新しい版（${m[1]}）があります。タップして更新`;
+        bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:100;min-height:48px;background:#1f7a5c;border-color:#36a882;font-weight:bold;";
+        bar.addEventListener("click", () => location.replace(location.pathname + "?r=" + Date.now()));
+        document.body.appendChild(bar);
+      } catch (e) { /* オフラインなどでは何もしない */ }
+    })();
+
     // ---- 設定の保存・復元（端末内のlocalStorageのみ。使えない環境では無視） ----
     const SETTINGS_KEY = "swingAnalyzerSettings.v2";
     function saveSettings() {
