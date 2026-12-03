@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v17 iPhone対応</title>
+  <title>スイング動作解析 v18 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -300,7 +300,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v17</h1>
+  <h1>野球スイング動作解析 v18</h1>
 
   <div class="toolbar">
     <label class="btn">
@@ -329,6 +329,13 @@
     </div>
     <button id="pinModeBtn">定点ピンを追加</button>
     <button id="dotModeBtn">先端を手動打点</button>
+    <select id="dotStepSelect">
+      <option value="1">打点間隔: 1コマ</option>
+      <option value="2">打点間隔: 2コマ</option>
+      <option value="3">打点間隔: 3コマ</option>
+      <option value="4">打点間隔: 4コマ</option>
+    </select>
+    <button id="dotUndoBtn">打点を1つ戻す</button>
     <button id="toggleTrackBtn" class="active">部位追尾: ON</button>
     <button id="calibBtn">基準長を設定</button>
     <button id="setHeadLineBtn">頭基準線</button>
@@ -487,6 +494,8 @@
     const speedRateSelect = document.getElementById("speedRateSelect");
     const pinModeBtn = document.getElementById("pinModeBtn");
     const dotModeBtn = document.getElementById("dotModeBtn");
+    const dotStepSelect = document.getElementById("dotStepSelect");
+    const dotUndoBtn = document.getElementById("dotUndoBtn");
     const toggleTrackBtn = document.getElementById("toggleTrackBtn");
     const calibBtn = document.getElementById("calibBtn");
     const setHeadLineBtn = document.getElementById("setHeadLineBtn");
@@ -720,20 +729,37 @@
     function manualKeys(pin) {
       return Object.keys(pin.hist).map(Number).filter((k) => pin.hist[k].manual).sort((a, b) => a - b);
     }
-    function rebuildManualTrail(pin) {
-      pin.trail = manualKeys(pin).map((k) => ({ x: pin.hist[k].x, y: pin.hist[k].y })).slice(-240);
+    function setManualKey(pin, f, x, y) {
+      pin.hist[f] = { x, y, lost: false, manual: true };
+      pin.order = (pin.order || []).filter((k) => k !== f);
+      pin.order.push(f);
+      rebuildManualTrail(pin);
     }
-    // 打点の間は直線補間、範囲外は端の点を保持
-    function manualPos(pin, fi) {
+    function rebuildManualTrail(pin) {
       const ks = manualKeys(pin);
-      if (!ks.length) return null;
-      if (fi <= ks[0]) return pin.hist[ks[0]];
-      if (fi >= ks[ks.length - 1]) return pin.hist[ks[ks.length - 1]];
+      const pts = [];
+      if (ks.length) for (let f = ks[0]; f <= ks[ks.length - 1]; f++) { const q = manualPos(pin, f); pts.push({ x: q.x, y: q.y }); }
+      pin.trail = pts.slice(-240);
+    }
+    // 打点の間は曲線で補間（スイングの弧に沿う）。最後の打点の直後は、直前の動きから予測位置を出す
+    function manualPos(pin, fi) {
+      const ks = manualKeys(pin), n = ks.length;
+      if (!n) return null;
+      const P = (k) => pin.hist[k];
+      if (fi <= ks[0]) return P(ks[0]);
+      if (fi >= ks[n - 1]) {
+        const last = P(ks[n - 1]), g = fi - ks[n - 1];
+        if (n < 2 || g > 4) return last;
+        const pv = P(ks[n - 2]), dk = ks[n - 1] - ks[n - 2];
+        return { x: last.x + (last.x - pv.x) / dk * g, y: last.y + (last.y - pv.y) / dk * g };
+      }
       let i = 0;
       while (ks[i + 1] < fi) i++;
-      const a = pin.hist[ks[i]], b = pin.hist[ks[i + 1]];
-      const r = (fi - ks[i]) / (ks[i + 1] - ks[i]);
-      return { x: a.x + (b.x - a.x) * r, y: a.y + (b.y - a.y) * r };
+      const t1 = ks[i], t2 = ks[i + 1], a = P(t1), b = P(t2), d = t2 - t1, u = (fi - t1) / d;
+      const slope = (lo, hi) => { const p0 = P(lo), p1 = P(hi), dt = hi - lo; return { x: (p1.x - p0.x) / dt, y: (p1.y - p0.y) / dt }; };
+      const m1 = slope(i > 0 ? ks[i - 1] : t1, t2), m2 = slope(t1, i + 2 < n ? ks[i + 2] : t2);
+      const h00 = 2 * u ** 3 - 3 * u ** 2 + 1, h10 = u ** 3 - 2 * u ** 2 + u, h01 = -2 * u ** 3 + 3 * u ** 2, h11 = u ** 3 - u ** 2;
+      return { x: h00 * a.x + h10 * d * m1.x + h01 * b.x + h11 * d * m2.x, y: h00 * a.y + h10 * d * m1.y + h01 * b.y + h11 * d * m2.y };
     }
     // スロー動画の実時間換算（動画30fps・撮影120fpsなら、動画の1秒＝実時間0.25秒）
     function timeScale() {
@@ -742,7 +768,7 @@
     }
     function resetPinAt(pin) {
       const f = currentFrameIndex();
-      if (pin.manual) { pin.hist[f] = { x: pin.x, y: pin.y, lost: false, manual: true }; rebuildManualTrail(pin); return; }
+      if (pin.manual) { setManualKey(pin, f, pin.x, pin.y); return; }
       const t = captureTemplatePatch(pin.x, pin.y);
       if (t) { pin.template = t; pin.recent = t; }
       pin.vx = 0; pin.vy = 0; pin.lost = false; pin.lostCount = 0; pin.notified = false; pin.lastFrame = f;
@@ -759,7 +785,7 @@
         pin.lost = true;
         if (!pin.notified) {
           pin.notified = true;
-          statusNote.textContent = `P${pin.label} を見失いました（赤表示）。ドラッグで位置を直すと、以降を再追尾します。バット先端は 0.25x以下かコマ送りが安定します。`;
+          statusNote.textContent = `P${pin.label} を見失いました（赤表示）。ドラッグで位置を直すと、以降を再追尾します。バット先端は、速くて体の陰に隠れるため、「先端を手動打点」（打点間隔を2〜3コマにすると楽です）が確実です。`;
         }
       };
       for (const pin of pins) {
@@ -1470,6 +1496,16 @@
 
     pinModeBtn.addEventListener("click", () => setMode("pin"));
     dotModeBtn.addEventListener("click", () => setMode("dot"));
+    dotUndoBtn.addEventListener("click", () => {
+      const pin = pins.find((q) => q.manual);
+      if (!pin || !pin.order || !pin.order.length) return;
+      const f = pin.order.pop(), cur = currentFrameIndex();
+      delete pin.hist[f];
+      rebuildManualTrail(pin);
+      stepFrame(f - cur); // 取り消した打点のコマに戻る
+      if (f === cur) { updateTrackedPins(); renderFrames(); }
+      statusNote.textContent = `打点を1つ取り消しました（${f}コマ目に戻りました）。`;
+    });
 
     toggleTrackBtn.addEventListener("click", () => {
       trackPins = !trackPins;
@@ -1591,10 +1627,10 @@
           pins.push(pin);
         }
         pin.x = pt.x; pin.y = pt.y;
-        pin.hist[f] = { x: pt.x, y: pt.y, lost: false, manual: true };
-        rebuildManualTrail(pin);
-        statusNote.textContent = `P${pin.label} 打点 ${Object.keys(pin.hist).length}点目（${f}コマ目）。次のコマへ進みます。`;
-        stepFrame(1);
+        setManualKey(pin, f, pt.x, pt.y);
+        const stepN = Number(dotStepSelect.value) || 1;
+        statusNote.textContent = `P${pin.label} 打点 ${Object.keys(pin.hist).length}点目（${f}コマ目）。${stepN}コマ進みます。薄い位置（予測）を目安に、先端をタップしてください。`;
+        stepFrame(stepN);
         return;
       }
 
@@ -1748,7 +1784,7 @@
       await processCurrentFrame();
     });
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v17";
+    const APP_VERSION = "v18";
     let lastCheck = 0, updateShown = false;
     async function checkUpdate() {
       if (updateShown || Date.now() - lastCheck < 15000) return;
