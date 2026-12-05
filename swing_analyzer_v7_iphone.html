@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.7 iPhone対応</title>
+  <title>スイング動作解析 v24.8 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -406,7 +406,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.7</h1>
+  <h1>野球スイング動作解析 v24.8</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -1199,7 +1199,20 @@
     const smStA = { prev: null }, smStB = { prev: null };
     function calmLegs(lm, st, playing) {
       if (!lm || !playing) { st.prev = null; return lm; }
-      const pv = st.prev, out = lm.map((q, i) => {
+      let src = lm;
+      if (st.prev) { // 左右の足の入れ替わり対策：前のコマとの距離が、入れ替えたほうが明らかに近ければ入れ替える
+        const pv0 = st.prev, d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+        let keep = 0, swap = 0;
+        for (const [l, r] of [[25, 26], [27, 28], [29, 30], [31, 32]]) {
+          keep += d(lm[l], pv0[l]) + d(lm[r], pv0[r]);
+          swap += d(lm[l], pv0[r]) + d(lm[r], pv0[l]);
+        }
+        if (swap < keep * 0.6) {
+          src = lm.slice();
+          for (const [l, r] of [[23, 24], [25, 26], [27, 28], [29, 30], [31, 32]]) { src[l] = lm[r]; src[r] = lm[l]; }
+        }
+      }
+      const pv = st.prev, out = src.map((q, i) => {
         if (i < 23 || !pv) return q;
         const o = pv[i], low = !(q.visibility >= 0.5);
         if (low) return { x: o.x, y: o.y, z: o.z, visibility: 0.5 };
@@ -2512,9 +2525,10 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.7";
+    const APP_VERSION = "v24.8";
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.8", t: ["再生中、左右の足が入れ替わる動きを減らしました"] },
       { v: "v24.7", t: ["再生中、骨格の足のバタつきを抑えました"] },
       { v: "v24.6", t: ["動画Bの骨格を、再生中は間引ける設定を追加", "コマ落ちが気になるときにお試しください"] },
       { v: "v24.5", t: ["全画面での再生がなめらかになりました", "全体の動作が軽くなりました"] },
