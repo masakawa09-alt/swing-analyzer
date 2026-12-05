@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.13 iPhone対応</title>
+  <title>スイング動作解析 v24.14 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -248,6 +248,17 @@
     .btn-row button { min-height: 44px; }
     .seek-row input[type="range"] { height: 32px; }
     .badges { position: absolute; left: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; z-index: 5; }
+    .stage { position: relative; }
+    #unloadBBtn { display: none; position: absolute; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; z-index: 5; align-items: center; justify-content: center; }
+    #unloadBBtn span { width: 22px; height: 22px; border-radius: 50%; background: rgba(0,0,0,.5); color: #dfe7f3; font-size: 15px; line-height: 22px; text-align: center; }
+    .stage.dual-mode #unloadBBtn.has { display: flex; }
+    body.vfull #unloadBBtn { display: none !important; }
+    #confirmB { position: fixed; inset: 0; z-index: 900; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; }
+    #confirmB.show { display: flex; }
+    #confirmB .box { background: #1a2332; border: 1px solid #44597a; border-radius: 14px; padding: 18px; width: min(86vw, 340px); }
+    #confirmB p { margin: 0 0 14px; line-height: 1.6; }
+    #confirmB .row { display: flex; gap: 10px; }
+    #confirmB button { flex: 1; min-height: 48px; border-radius: 10px; font-size: 1rem; }
     .badge { background: rgba(0,0,0,.62); border: 1px solid #44597a; border-radius: 999px; padding: 3px 10px; font-size: 0.76rem; color: #eef2f7; }
     .stage { --cmax: calc(100vh - 220px); --cmax: calc(100dvh - 220px); }
     .stage.dual-mode.stack { --cmax: calc((100dvh - 260px) / 2); }
@@ -406,11 +417,12 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.13</h1>
+  <h1>野球スイング動作解析 v24.14</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
     <div class="stage" id="stage">
+      <button id="unloadBBtn" aria-label="動画Bを外す" title="動画Bを外す"><span>×</span></button>
       <canvas id="canvasA"></canvas>
       <canvas id="canvasB" style="display: none;"></canvas>
           <div class="badges" id="badges"><span class="badge" id="badgeAB" style="display:none"><i style="color:#4ea8de">●</i> A 元の色　<i style="color:#ffa94d">●</i> B <b id="abName">オレンジ</b></span><span class="badge" id="badgeZoom">🔍 ズーム: A・B連動</span><span class="badge badge-mode" id="badgeMode" style="display:none"></span><span class="badge" id="badgePin">📌 ピン: A</span></div>
@@ -460,6 +472,7 @@
     <select id="viewModeSelect" title="表示モード">
       <option value="overlay">表示: 重ね合わせ</option>
       <option value="dual">表示: 2画面</option>
+      <option value="single">表示: Aのみ</option>
     </select>
     <div class="num-box">
       <span>速度:</span>
@@ -680,6 +693,8 @@
           <li>左上の「A 元の色／B オレンジ」で、どちらがどちらか分かります。</li>
           <li>「骨格・ズーム」タブで、Bの<b>濃さ（透過度）</b>や<b>ズレ</b>を直して、体の位置を合わせます。</li>
           <li>「表示」を<b>2画面</b>にすると、AとBを並べて見られます。</li>
+          <li>「表示」を<b>Aのみ</b>にすると、Bをかくして、Aだけを見られます。Bは読み込んだままなので、「重ね合わせ」や「2画面」にもどせばまた見られます。</li>
+          <li>Bを入れかえたいときは、「2画面」にして、Bの<b>右上の小さな×</b>を押します。「外す」を選ぶと、Bのピンや骨格も消えて、新しい動画を選べます。</li>
         </ul>
       </details>
 
@@ -810,6 +825,7 @@
       <details id="guideNotes"><summary>更新履歴</summary><div id="guideNotesBody"></div></details>
     </div>
   </div>
+  <div id="confirmB"><div class="box"><p>動画Bを外しますか？<br><small style="color:#9fb0c7">Bのピンと骨格も消えます。動画Aはそのままです。</small></p><div class="row"><button id="confirmBNo">やめる</button><button id="confirmBYes" style="background:#b4452a;color:#fff;border-color:#b4452a">外す</button></div></div></div>
   <div class="video-pool">
     <video id="videoA" playsinline webkit-playsinline muted preload="auto" disablepictureinpicture></video>
     <video id="videoB" playsinline webkit-playsinline muted preload="auto" disablepictureinpicture></video>
@@ -915,7 +931,8 @@
     let loopActive = false; // 再生ループは常に1本だけ
 
     // 2画面 / 重ね合わせ / 開始位置
-    let viewMode = "overlay"; // 'overlay' | 'dual'
+    let viewMode = "overlay"; // 'overlay' | 'dual' | 'single'（Aのみ：Bは読み込んだまま見えず、処理も止める）
+    const bOn = () => !!videoB.src && viewMode !== "single"; // Bを動かす・描く必要があるか
     let abTint = "orange"; // 重ね合わせ時の動画Bの色味: orange | dull | off
     const abTintSelect = document.getElementById("abTintSelect");
     const bThinSelect = document.getElementById("bThinSelect");
@@ -1312,7 +1329,7 @@
     // 動画Bの現在コマ：ピン追尾（同期）→骨格（非同期・処理中なら間引き）
     let bCnt = 0;
     async function processFrameB() {
-      if (!videoB.videoWidth) return;
+      if (!videoB.videoWidth || viewMode === "single") return;
       if (!pinsB.length && !showPoseB) return;
       runOn(srcB, updateTrackedPins);
       const skipPose = bThin > 1 && !videoB.paused && (bCnt++ % bThin) !== 0;
@@ -1712,7 +1729,7 @@
 
         ctxA.clearRect(0, 0, W, H);
         drawVideoCached(ctxA, videoA, viewA, 0, 0, cacheA);
-        if (bReady && overlayAlpha > 0) {
+        if (viewMode !== "single" && bReady && overlayAlpha > 0) {
           ctxA.save();
           ctxA.globalAlpha = overlayAlpha;
           if (abTint === "off") drawVideoCached(ctxA, videoB, viewB, offsetX, offsetY, cacheB);
@@ -1720,7 +1737,7 @@
           ctxA.restore();
         }
         drawWithView(ctxA, DA, viewA, 0, 0);
-        if (bReady && (pinsB.length || (showPoseB && currentLandmarksB))) drawWithView(ctxA, DB, viewB, offsetX, offsetY);
+        if (viewMode !== "single" && bReady && (pinsB.length || (showPoseB && currentLandmarksB))) drawWithView(ctxA, DB, viewB, offsetX, offsetY);
       }
 
       updateMetrics();
@@ -1769,7 +1786,7 @@
       });
     }
     function keepSyncDuringPlay() {
-      if (!videoB.src || videoA.paused || videoA.ended) return;
+      if (!bOn() || videoA.paused || videoA.ended) return;
       const nw = performance.now(); if (nw - lastKeepSync < 100) return; lastKeepSync = nw;
       const elapsedA = Math.max(0, videoA.currentTime - startTimeA);
       const expectedB = Math.min(videoB.duration || Infinity, startTimeB + elapsedA);
@@ -1822,7 +1839,7 @@
     }
     const clkA = makeClock(videoA, () => { processCurrentFrame(); }); // 映像は解析を待たずに先に描く（骨格は解析が済み次第、追って重ねる）
     const clkB = makeClock(videoB, () => { processFrameB(); });      // 解析は待たない（処理中なら間引き）
-    function startFrameClock() { clkA.start(); if (videoB.src) clkB.start(); }
+    function startFrameClock() { clkA.start(); if (bOn()) clkB.start(); }
     async function loopDuringPlay() {
       if (videoA.paused || videoA.ended) {
         loopActive = false; lastLoopT = -1;
@@ -1831,9 +1848,9 @@
       }
       loopActive = true;
       keepSyncDuringPlay();
-      clkA.arm(); if (videoB.src) clkB.arm();
+      clkA.arm(); if (bOn()) clkB.arm();
       if (clkA.tick()) processCurrentFrame();                                   // 通知が来ない環境のみ
-      if (videoB.src && !videoB.paused && clkB.tick()) processFrameB();
+      if (bOn() && !videoB.paused && clkB.tick()) processFrameB();
       renderNowSync(); // AとBを同じ条件で毎回描く（保存した絵を使うので軽い）
 
       requestAnimationFrame(loopDuringPlay);
@@ -1923,7 +1940,7 @@
         const tA = baseA + ((performance.now() - wall0) / 1000) * rate;
         if (tA >= (videoA.duration || 0)) break;
         await seekTo(videoA, tA);
-        if (videoB.src && videoB.duration) {
+        if (bOn() && videoB.duration) {
           const tB = startTimeB + Math.max(0, tA - startTimeA);
           if (tB <= videoB.duration) await seekTo(videoB, tB);
         }
@@ -1973,6 +1990,34 @@
       videoA.muted = true;
       videoA.src = videoA.dataset.url;
       videoA.load();
+    });
+
+    // ---- 動画Bを外す（アプリを開き直さずに、Bだけ入れ替えられる） ----
+    const unloadBBtn = document.getElementById("unloadBBtn"), confirmB = document.getElementById("confirmB");
+    function placeUnloadB() {
+      if (viewMode !== "dual" || !videoB.src) return;
+      unloadBBtn.style.left = (canvasB.offsetLeft + canvasB.offsetWidth - 46) + "px";
+      unloadBBtn.style.top = (canvasB.offsetTop + 2) + "px";
+    }
+    const placeSoon = () => requestAnimationFrame(placeUnloadB);
+    function updateUnloadB() { unloadBBtn.classList.toggle("has", !!videoB.src); placeSoon(); }
+    new ResizeObserver(placeSoon).observe(stage); new ResizeObserver(placeSoon).observe(canvasB);
+    window.addEventListener("resize", placeSoon); window.addEventListener("orientationchange", placeSoon);
+    viewModeSelect.addEventListener("change", placeSoon);
+    videoB.addEventListener("loadedmetadata", updateUnloadB);
+    unloadBBtn.addEventListener("click", () => confirmB.classList.add("show"));
+    document.getElementById("confirmBNo").addEventListener("click", () => confirmB.classList.remove("show"));
+    document.getElementById("confirmBYes").addEventListener("click", () => {
+      confirmB.classList.remove("show");
+      videoB.pause();
+      if (videoB.dataset.url) { URL.revokeObjectURL(videoB.dataset.url); videoB.dataset.url = ""; }
+      videoB.removeAttribute("src"); videoB.load();
+      fileInputB.value = "";
+      startTimeB = 0;
+      pinsB = []; currentLandmarksB = null; wristTrailB = []; srcB.stamp = ""; cacheB.key = "";
+      releasePoseB();
+      updateUnloadB(); updateMetrics(); renderFrames();
+      statusNote.textContent = "動画Bを外しました。「動画Bを選ぶ」で入れ替えられます。";
     });
 
     let keepA = null; // Bを読み込む直前のAの位置
@@ -2046,7 +2091,7 @@
         pendingSeekA = null;
         if (Math.abs(videoA.currentTime - t) > 0.0005) { videoA.currentTime = t; return; }
       }
-      if (videoB.src && videoB.duration && videoA.paused) {
+      if (bOn() && videoB.duration && videoA.paused) {
         const rel = Math.max(0, videoA.currentTime - startTimeA);
         const targetB = Math.min(videoB.duration, startTimeB + rel);
         seekVideoBAndRender(targetB);
@@ -2103,7 +2148,7 @@
         starting = true;
         try {
           if (videoA.currentTime < startTimeA) videoA.currentTime = startTimeA;
-          if (videoB.src) {
+          if (bOn()) {
             const rel = Math.max(0, videoA.currentTime - startTimeA);
             const targetB = Math.min(videoB.duration || 0, startTimeB + rel);
             if (Math.abs(videoB.currentTime - targetB) > 0.005) videoB.currentTime = targetB;
@@ -2113,7 +2158,7 @@
           lastSyncFix = performance.now();
           gA.allow = true;
           const pa = videoA.play();
-          if (videoB.src) videoB.play().catch(() => {});
+          if (bOn()) videoB.play().catch(() => {});
           if (pa && pa.catch) pa.catch(() => { gA.allow = false; });
           startFrameClock();
           if (!loopActive) loopDuringPlay();
@@ -2125,7 +2170,14 @@
     });
 
     viewModeSelect.addEventListener("change", () => {
+      const was = viewMode;
       viewMode = viewModeSelect.value;
+      if (viewMode === "single") { if (videoB.src) videoB.pause(); } // Aのみ：Bは止めて見えなくする
+      else if (was === "single" && videoB.src && videoB.duration) { // Bに戻す：Aの位置に合わせて追いつかせる
+        const tB = Math.min(videoB.duration, startTimeB + Math.max(0, videoA.currentTime - startTimeA));
+        videoB.currentTime = tB;
+        if (!videoA.paused) { videoB.play().catch(() => {}); startFrameClock(); }
+      }
       if (viewMode === "dual" && videoB.src && videoB.readyState < 2) {
         seekVideoBAndRender(videoB.currentTime || startTimeB);
       } else {
@@ -2257,9 +2309,9 @@
       const t = zoomTargetSelect.value;
       if (t === "link") return [viewA, viewB];
       if (viewMode === "dual") return [cv === canvasB ? viewB : viewA]; // 2画面ではタッチした画面
-      return [t === "B" ? viewB : viewA];
+      return [t === "B" && viewMode !== "single" ? viewB : viewA];
     }
-    function pointerTarget(cv) { return viewMode === "dual" ? (cv === canvasB ? "B" : "A") : pinTargetSelect.value; }
+    function pointerTarget(cv) { return viewMode === "dual" ? (cv === canvasB ? "B" : "A") : viewMode === "single" ? "A" : pinTargetSelect.value; }
     function resetZoom() { setViews([viewA, viewB], 1, 0, 0); }
     zoomResetBtn.addEventListener("click", resetZoom);
     zoomResetBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -2353,7 +2405,7 @@
 
     // 指の位置にある既存ピンを探す（重ね合わせではB→Aの順）
     function findPin(p, cv) {
-      const list = viewMode === "dual" ? [cv === canvasB ? "B" : "A"] : ["B", "A"];
+      const list = viewMode === "dual" ? [cv === canvasB ? "B" : "A"] : viewMode === "single" ? ["A"] : ["B", "A"];
       for (const w of list) {
         const c = ctxFor(w), arr = w === "B" ? pinsB : pins;
         for (let i = arr.length - 1; i >= 0; i--) {
@@ -2577,7 +2629,7 @@
       const vcol = document.getElementById("vcol"), fsBtn = document.getElementById("fullBtn");
       const lg = document.getElementById("badgeAB"), nm = document.getElementById("abName");
       function legend() {
-        const show = viewMode !== "dual" && !!videoB.src && abTint !== "off";
+        const show = viewMode === "overlay" && !!videoB.src && abTint !== "off";
         lg.style.display = show ? "" : "none";
         const t = abTint === "dull" ? "くすみ" : "オレンジ";
         if (nm.textContent !== t) nm.textContent = t;
@@ -2616,9 +2668,10 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.13";
+    const APP_VERSION = "v24.14";
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.14", t: ["表示に「Aのみ」を追加しました", "動画Bの右上の×で、Bを外せます"] },
       { v: "v24.13", t: ["使い方ガイドに「骨格の精度」の説明を追加しました"] },
       { v: "v24.12", t: ["骨格の精度に「Aだけ高精度」を追加", "はじめは「止めたときだけ高精度」になります"] },
       { v: "v24.11", t: ["骨格の精度を選べるようにしました（設定）", "止めた画面で足のズレが減ります"] },
