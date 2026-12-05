@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.8 iPhone対応</title>
+  <title>スイング動作解析 v24.10 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -406,7 +406,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.8</h1>
+  <h1>野球スイング動作解析 v24.10</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -750,7 +750,29 @@
         <p class="tip">💡 迷ったら、スマホのカメラ設定（例：1080p・240fps）を見て入れましょう。</p>
       </details>
 
-      <details><summary>⑨ こまったときは</summary>
+      <details><summary>⑨ 数字の見かた（計測・確認パネル）</summary>
+        <svg class="fig" viewBox="0 0 320 130" role="img" aria-label="膝の角度の図">
+          <rect x="1" y="1" width="318" height="128" rx="10" fill="#0f1520" stroke="#2f3b52"/>
+          <g stroke="#c9d4e4" stroke-width="6" stroke-linecap="round" fill="none"><path d="M70 20L70 68L70 112"/><path d="M200 20L200 68L236 112"/></g>
+          <g fill="#4ea8de"><circle cx="70" cy="68" r="6"/><circle cx="200" cy="68" r="6"/></g>
+          <text x="82" y="72" fill="#eef2f7" font-size="13">約180°</text>
+          <text x="100" y="124" fill="#9fb0c7" font-size="12">ほぼまっすぐ</text>
+          <text x="248" y="124" fill="#9fb0c7" font-size="12" text-anchor="middle">曲げるほど小さい</text>
+        </svg>
+        <div class="qa"><b>現在時刻</b><span>動画Aの今の場所です（秒）。</span></div>
+        <div class="qa"><b>推定フレーム</b><span>動画Aの何コマ目か、の目安です。「時間 × 動画FPS」で出します。</span></div>
+        <div class="qa"><b>スケール</b><span>画面の1ピクセルが、本当は何mmか。「基準長を設定」をすると出ます。設定前は「未設定」で、cmや速さは出ません。</span></div>
+        <div class="qa"><b>手元概算速度</b><span>両手首の真ん中が動く速さ（km/h）です。スケールの設定後に出ます。スロー動画は本当の時間に直して計算します。あくまで目安です。</span></div>
+        <div class="qa"><b>左膝角度・右膝角度</b><span>腰・ひざ・足首の3点でできる角度です。ほぼまっすぐで約180°、深く曲げるほど小さくなります。「B」がついたものは動画Bの角度です。</span></div>
+        <div class="qa"><b>頭基準線ズレ</b><span>「頭基準線」ボタンを押した時の頭の位置を基準に、今の頭が横にどれだけずれたか（px）。＋は右、−は左です。頭が動かないスイングほど、0に近くなります。</span></div>
+        <div class="qa"><b>処理時間(ms)</b><span>スマホが1コマの処理にかけた時間です（描画・追尾・骨格）。数字が大きいほど重く、動きがカクカクしやすくなります。ふだんは気にしなくて大丈夫です。</span></div>
+        <div class="qa"><b>定点ピン数</b><span>置いたピンの数です（Bは別に数えます）。</span></div>
+        <div class="qa"><b>最新ピン→手元</b><span>いちばん新しいピンから、手元までの距離です。</span></div>
+        <div class="qa"><b>区間移動量</b><span>「区間始点」から「区間終点」までの、まっすぐな距離です。</span></div>
+        <p class="tip">💡 「--」は、まだ計算できないという意味です。骨格が出ていない、基準長が未設定、などが理由です。</p>
+      </details>
+
+      <details><summary>⑩ こまったときは</summary>
         <div class="qa"><b>Q. 骨組み（骨格）が出ません</b><span>はじめて使うときは、ネットにつながっている場所で開いてください。</span></div>
         <div class="qa"><b>Q. 動きがカクカクします</b><span>「骨格」をOFFにするか、「動画B 色味」を「なし」にしてみてください。</span></div>
         <div class="qa"><b>Q. 印（ピン）が赤くなりました</b><span>見失っています。正しい場所へドラッグすると、そこから追いかけ直します。</span></div>
@@ -1237,7 +1259,7 @@
       if (showPoseB && !skipPose && !poseBFailed && ensurePoseB()) {
         if (poseBBusy) { poseBQueued = true; return; }
         poseBBusy = true;
-        try { const t0 = performance.now(); await poseB.send({ image: videoB }); perfAdd("poseB", performance.now() - t0); }
+        try { const t0 = performance.now(); freshIfJumped(poseB, videoB, "B"); await poseB.send({ image: videoB }); perfAdd("poseB", performance.now() - t0); }
         catch (err) {
           console.error(err); poseBFailed = true; currentLandmarksB = null;
           statusNote.textContent = "動画Bの骨格解析でエラーが発生しました。再読み込みしてください。";
@@ -1295,6 +1317,13 @@
         : { which: "A", src: srcA, v: viewA, ox: 0, oy: 0 };
     }
 
+    // 骨格推定は「前のコマの姿勢」を手がかりに次を探す。停止中にコマが飛んだ（コマ送り・シーク）ときは、手がかりを捨てて探し直す
+    const lastPoseT = { A: -1, B: -1 };
+    function freshIfJumped(po, v, key) {
+      const jumped = v.paused && Math.abs(v.currentTime - lastPoseT[key]) > 0.0005;
+      lastPoseT[key] = v.currentTime;
+      if (jumped && po && typeof po.reset === "function") { try { po.reset(); } catch (e) {} }
+    }
     function handlePoseResults(results) {
       currentLandmarks = calmLegs(results.poseLandmarks || null, smStA, !videoA.paused);
       latestWristPx = getWristMidpointPx(currentLandmarks);
@@ -1644,6 +1673,7 @@
         poseBusy = true;
         try {
           const t0 = performance.now();
+          freshIfJumped(pose, videoA, "A"); // コマ送り・シーク後は、前のコマの姿勢を引きずらせない
           await pose.send({ image: videoA });
           perfAdd("poseA", performance.now() - t0);
         } catch (err) {
@@ -2525,9 +2555,11 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.8";
+    const APP_VERSION = "v24.10";
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.10", t: ["使い方ガイドに「数字の見かた」を追加しました"] },
+      { v: "v24.9", t: ["コマ送り・停止中の骨格のズレを減らしました"] },
       { v: "v24.8", t: ["再生中、左右の足が入れ替わる動きを減らしました"] },
       { v: "v24.7", t: ["再生中、骨格の足のバタつきを抑えました"] },
       { v: "v24.6", t: ["動画Bの骨格を、再生中は間引ける設定を追加", "コマ落ちが気になるときにお試しください"] },
