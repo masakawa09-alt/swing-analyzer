@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.6 iPhone対応</title>
+  <title>スイング動作解析 v24.7 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -406,7 +406,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.6</h1>
+  <h1>野球スイング動作解析 v24.7</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -1195,8 +1195,20 @@
     function releasePoseB() { // OFFにしたらメモリを解放する
       if (poseB && !poseBBusy) { try { poseB.close && poseB.close(); } catch (err) {} poseB = null; poseBReady = false; }
     }
+    // 再生中だけ、腰から下（足）の点を落ち着かせる：自信が低い点は前の位置を保ち、動きは軽くならす。停止中・コマ送りは生の値
+    const smStA = { prev: null }, smStB = { prev: null };
+    function calmLegs(lm, st, playing) {
+      if (!lm || !playing) { st.prev = null; return lm; }
+      const pv = st.prev, out = lm.map((q, i) => {
+        if (i < 23 || !pv) return q;
+        const o = pv[i], low = !(q.visibility >= 0.5);
+        if (low) return { x: o.x, y: o.y, z: o.z, visibility: 0.5 };
+        return { x: o.x + (q.x - o.x) * 0.5, y: o.y + (q.y - o.y) * 0.5, z: q.z, visibility: q.visibility };
+      });
+      st.prev = out; return out;
+    }
     function handlePoseResultsB(results) {
-      currentLandmarksB = results.poseLandmarks || null;
+      currentLandmarksB = calmLegs(results.poseLandmarks || null, smStB, !videoB.paused);
       const w = getWristMidpointPx(currentLandmarksB);
       if (w) { wristTrailB.push(w); if (wristTrailB.length > 240) wristTrailB.shift(); }
       if (!poseBReady) { poseBReady = true; statusNote.textContent = READY_MSG; }
@@ -1271,7 +1283,7 @@
     }
 
     function handlePoseResults(results) {
-      currentLandmarks = results.poseLandmarks || null;
+      currentLandmarks = calmLegs(results.poseLandmarks || null, smStA, !videoA.paused);
       latestWristPx = getWristMidpointPx(currentLandmarks);
 
       if (latestWristPx) {
@@ -2500,9 +2512,10 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.6";
+    const APP_VERSION = "v24.7";
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.7", t: ["再生中、骨格の足のバタつきを抑えました"] },
       { v: "v24.6", t: ["動画Bの骨格を、再生中は間引ける設定を追加", "コマ落ちが気になるときにお試しください"] },
       { v: "v24.5", t: ["全画面での再生がなめらかになりました", "全体の動作が軽くなりました"] },
       { v: "v24.4", t: ["動画を読み込んだとき、動画が勝手に進まないようにしました"] },
