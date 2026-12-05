@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v22.1 iPhone対応</title>
+  <title>スイング動作解析 v24.6 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -343,17 +343,78 @@
       .seek-row span.time-txt { min-width: 0; white-space: nowrap; font-size: 0.7rem; }
       .seek-row { gap: 6px; }
     }
+    /* ===== v23：A/B区別・動画だけの全画面 ===== */
+    .fsbtn { position: absolute; right: 8px; top: 8px; z-index: 6; width: 44px; height: 44px; min-height: 44px; padding: 0; font-size: 1.3rem; line-height: 1; border-radius: 10px; background: rgba(0,0,0,.55); border: 1px solid #44597a; color: #fff; }
+    #badgeAB i { font-style: normal; }
+    body.vfull { overflow: hidden; }
+    body.vfull h1, body.vfull .side { display: none !important; }
+    body.vfull { padding: 0 !important; }
+    body.vfull .vcol { display: flex !important; position: fixed !important; inset: 0; z-index: 200; background: #000; align-items: center; justify-content: center; margin: 0; }
+    body.vfull .stage { --cmax: 100dvh !important; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; margin: 0; }
+    body.vfull .stage.dual-mode.stack { --cmax: 50dvh !important; }
+    body.vfull .stage canvas { pointer-events: none; }
+    body.vfull .controls { position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; padding: 0 16px max(10px, env(safe-area-inset-bottom)); background: none; transition: opacity .3s; margin: 0; grid-column: auto; grid-row: auto; }
+    body.vfull.hidectl .controls, body.vfull.hidectl .fsbtn, body.vfull.hidectl .badges { opacity: 0; pointer-events: none; }
+    body.vfull .transport { display: flex; justify-content: center; gap: 16px; margin: 0 0 4px; }
+    body.vfull .transport button { width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 50%; background: rgba(0,0,0,.38); border: 1px solid rgba(255,255,255,.22); font-size: 1rem; color: rgba(255,255,255,.9); }
+    body.vfull .transport button small { display: none; }
+    body.vfull .transport .play-big { font-size: 0; font-weight: normal; }
+    body.vfull .transport .play-big::before { content: "▶"; font-size: 1.15rem; }
+    body.vfull .transport .play-big.playing::before { content: "⏸"; }
+    body.vfull .controls .seek-bar-box { padding: 0; margin: 0; background: transparent; border: 0; }
+    body.vfull .seek-row:nth-child(2), body.vfull .seek-row .label { display: none; }
+    body.vfull .seek-row input[type="range"] { height: 22px; opacity: .8; }
+    body.vfull .seek-row .time-txt { font-size: .68rem; opacity: .65; min-width: 0; }
+    body.vfull .fsbtn { width: 38px; height: 38px; min-height: 0; font-size: 1rem; background: rgba(0,0,0,.35); border-color: rgba(255,255,255,.2); top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); transition: opacity .3s; }
+    body.vfull .badge { background: rgba(0,0,0,.4); border-color: rgba(255,255,255,.2); }
+    body.vfull .video-pool { z-index: 500; }
+    body.vfull .badges { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); }
+    /* ===== v24：更新のお知らせ・使い方ガイド ===== */
+    .whatsnew { position: fixed; z-index: 150; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 44px); max-width: 380px; margin: 0 auto; background: rgba(20,28,40,.96); border: 1px solid #36a882; border-radius: 12px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); font-size: .9rem; }
+    .whatsnew[hidden], .guide[hidden] { display: none; }
+    .whatsnew ul { margin: 6px 0 8px; padding-left: 1.1em; }
+    .whatsnew li { margin: 2px 0; }
+    .whatsnew button { min-height: 40px; width: 100%; }
+    .guide { position: fixed; inset: 0; z-index: 300; background: #11161f; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
+    .guide-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; background: #161d29; border-bottom: 1px solid #2f3b52; z-index: 1; font-size: 1.05rem; }
+    .guide-head button { min-height: 44px; padding: 0 14px; }
+    .guide-body { max-width: 720px; margin: 0 auto; padding: 10px 14px 40px; line-height: 1.7; }
+    .guide details { background: #1b2330; border: 1px solid #2f3b52; border-radius: 10px; margin: 10px 0; padding: 0 12px; }
+    .guide summary { min-height: 48px; display: flex; align-items: center; font-weight: bold; cursor: pointer; }
+    .guide details[open] summary { border-bottom: 1px solid #2f3b52; margin-bottom: 8px; }
+    .guide ul, .guide ol { padding-left: 1.3em; margin: 6px 0 10px; }
+    .guide p { margin: 6px 0 12px; color: #c9d4e4; }
+    body.guideopen { overflow: hidden; }
+    /* ===== v24.1：図入りガイド ===== */
+    .gnote { color: #c9d4e4; margin: 4px 0 8px; }
+    .guide .fig { display: block; width: 100%; max-width: 460px; height: auto; margin: 4px auto 10px; }
+    .guide .steps { display: grid; gap: 10px; margin: 4px 0 8px; }
+    .guide .st { display: flex; gap: 12px; align-items: center; background: #161d29; border: 1px solid #2f3b52; border-radius: 10px; padding: 10px 12px; }
+    .guide .st .ic { flex: 0 0 52px; height: 52px; border-radius: 50%; background: #1f7a5c; display: flex; align-items: center; justify-content: center; font-size: 1.6rem; }
+    .guide .st b { display: block; }
+    .guide .st span { color: #c9d4e4; font-size: .92rem; line-height: 1.5; display: block; }
+    .guide .tip { background: #2a2a14; border: 1px solid #6b5b14; border-radius: 8px; padding: 8px 10px; color: #ffe9a8; }
+    .guide .tabs-demo { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #2f3b52; border-radius: 8px; overflow: hidden; margin: 4px 0 10px; }
+    .guide .tabs-demo div { text-align: center; padding: 8px 2px; font-size: .74rem; background: #1b2330; border-right: 1px solid #2a3548; }
+    .guide .tabs-demo div:first-child { background: #1f7a5c; }
+    .guide .tabs-demo i { display: block; font-style: normal; font-size: 1.2rem; }
+    .guide ul.plain, .guide ol.plain { padding-left: 1.3em; }
+    .guide li { margin: 4px 0; }
+    .guide .kbd { display: inline-block; min-width: 1.6em; text-align: center; padding: 0 6px; border: 1px solid #44597a; border-radius: 6px; background: #0f1520; }
+    .guide .qa { background: #161d29; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+    .guide .qa b { display: block; } .guide .qa span { color: #c9d4e4; }
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v22.1</h1>
+  <h1>野球スイング動作解析 v24.6</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
     <div class="stage" id="stage">
       <canvas id="canvasA"></canvas>
       <canvas id="canvasB" style="display: none;"></canvas>
-          <div class="badges" id="badges"><span class="badge" id="badgeZoom">🔍 ズーム: A・B連動</span><span class="badge badge-mode" id="badgeMode" style="display:none"></span><span class="badge" id="badgePin">📌 ピン: A</span></div>
+          <div class="badges" id="badges"><span class="badge" id="badgeAB" style="display:none"><i style="color:#4ea8de">●</i> A 元の色　<i style="color:#ffa94d">●</i> B <b id="abName">オレンジ</b></span><span class="badge" id="badgeZoom">🔍 ズーム: A・B連動</span><span class="badge badge-mode" id="badgeMode" style="display:none"></span><span class="badge" id="badgePin">📌 ピン: A</span></div>
+          <button id="fullBtn" class="fsbtn" aria-label="全画面">⛶</button>
     </div>
 
   <!-- シークバー（巻き戻し・位置移動） -->
@@ -436,6 +497,22 @@
         <div class="panel">
       <h2>重ね合わせ調整（重ね合わせ時）</h2>
       <div class="metric">
+        <span>動画B 色味</span>
+        <select id="abTintSelect">
+          <option value="orange">オレンジ</option>
+          <option value="dull">くすませる</option>
+          <option value="off">なし</option>
+        </select>
+      </div>
+      <div class="metric">
+        <span>動画B 骨格の更新（再生中）</span>
+        <select id="bThinSelect">
+          <option value="1">毎コマ</option>
+          <option value="2">2コマに1回（軽い）</option>
+          <option value="3">3コマに1回（さらに軽い）</option>
+        </select>
+      </div>
+      <div class="metric">
         <span>動画B 透過度</span>
         <span class="range-box">
           <input type="range" id="overlayAlphaInput" min="0" max="100" value="45" />
@@ -516,6 +593,7 @@
       </section>
       <section class="pane" data-pane="set">
         <div class="toolbar">
+    <button id="guideBtn" style="grid-column: span 6">📖 使い方・設定ガイド</button>
     <div class="num-box">
       <span>動画FPS:</span>
       <input type="number" id="fpsInput" value="30" min="24" max="240" />
@@ -551,6 +629,137 @@
     </aside>
   </div>
 
+  <div id="whatsnew" class="whatsnew" hidden><b id="wnTitle"></b><ul id="wnList"></ul><button id="wnMore"></button></div>
+  <div id="guide" class="guide" hidden>
+    <div class="guide-head"><b>使い方・設定ガイド</b><button id="guideClose">✕ 閉じる</button></div>
+    <div class="guide-body">
+
+      <details open><summary>① はじめの3ステップ</summary>
+        <div class="steps">
+          <div class="st"><div class="ic">📁</div><div><b>1. 動画を選ぶ</b><span>「再生」タブの「動画Aを選ぶ」を押します。見くらべたい動画があれば「動画Bを選ぶ」も。</span></div></div>
+          <div class="st"><div class="ic">⏱</div><div><b>2. スタートの場面を決める</b><span>バットを振りはじめる場面まで進めて「現位置をA開始に」を押します。Bも同じようにします。</span></div></div>
+          <div class="st"><div class="ic">▶</div><div><b>3. 再生する</b><span>大きな「再生」ボタンを押すと、決めた場面からAとBがそろって動きます。</span></div></div>
+        </div>
+        <p class="tip">💡 ゆっくり見たいときは「速度」を 0.25x にします。</p>
+      </details>
+
+      <details><summary>② 画面の見かた（4つのタブ）</summary>
+        <div class="tabs-demo">
+          <div><i>▶</i>再生</div><div><i>🦴</i>骨格・ズーム</div><div><i>📌</i>ピン・計測</div><div><i>⚙</i>設定</div>
+        </div>
+        <ul class="plain">
+          <li><b>再生</b>：動画を選ぶ・見せかたを変える・スピードを変える</li>
+          <li><b>骨格・ズーム</b>：体の骨組みを出す・大きくして見る・AとBを重ねる</li>
+          <li><b>ピン・計測</b>：場所に印をつける・長さや速さをはかる</li>
+          <li><b>設定</b>：細かい設定とこのガイド</li>
+        </ul>
+        <p class="tip">💡 iPhoneは、いま開いているタブをもう一度押すと、下の画面が閉じて動画が広く見えます。</p>
+      </details>
+
+      <details><summary>③ AとBを重ねて見くらべる</summary>
+        <svg class="fig" viewBox="0 0 320 150" role="img" aria-label="AとBを重ねた図">
+          <defs><g id="gStick" fill="none" stroke-width="3" stroke-linecap="round"><circle cx="0" cy="-34" r="9"/><path d="M0 -25V8M0 8L-12 38M0 8L12 38M0 -14L24 -22L44 -44"/></g></defs>
+          <rect x="1" y="1" width="318" height="148" rx="10" fill="#0f1520" stroke="#2f3b52"/>
+          <g transform="translate(70 78)" stroke="#4ea8de"><use href="#gStick"/></g>
+          <g transform="translate(88 80)" stroke="#ffa94d" opacity=".85"><use href="#gStick"/></g>
+          <circle cx="178" cy="44" r="6" fill="#4ea8de"/><text x="192" y="49" fill="#eef2f7" font-size="14">A：元の色</text>
+          <circle cx="178" cy="72" r="6" fill="#ffa94d"/><text x="192" y="77" fill="#eef2f7" font-size="14">B：オレンジ</text>
+          <text x="160" y="140" fill="#9fb0c7" font-size="12" text-anchor="middle">ぴったり重なれば、同じ動きです</text>
+        </svg>
+        <ul class="plain">
+          <li>「再生」タブの「表示」を<b>重ね合わせ</b>にします。Bがオレンジ色になって重なります。</li>
+          <li>左上の「A 元の色／B オレンジ」で、どちらがどちらか分かります。</li>
+          <li>「骨格・ズーム」タブで、Bの<b>濃さ（透過度）</b>や<b>ズレ</b>を直して、体の位置を合わせます。</li>
+          <li>「表示」を<b>2画面</b>にすると、AとBを並べて見られます。</li>
+        </ul>
+      </details>
+
+      <details><summary>④ スタートの場面をそろえる</summary>
+        <svg class="fig" viewBox="0 0 320 130" role="img" aria-label="開始位置をそろえる図">
+          <rect x="1" y="1" width="318" height="128" rx="10" fill="#0f1520" stroke="#2f3b52"/>
+          <text x="14" y="42" fill="#4ea8de" font-size="14" font-weight="bold">A</text>
+          <rect x="34" y="34" width="270" height="10" rx="5" fill="#2f3b52"/><circle cx="130" cy="39" r="9" fill="#36a882"/>
+          <text x="14" y="86" fill="#ffa94d" font-size="14" font-weight="bold">B</text>
+          <rect x="34" y="78" width="270" height="10" rx="5" fill="#2f3b52"/><circle cx="190" cy="83" r="9" fill="#36a882"/>
+          <text x="130" y="22" fill="#eef2f7" font-size="12" text-anchor="middle">ここから振る</text>
+          <text x="190" y="116" fill="#eef2f7" font-size="12" text-anchor="middle">ここから振る</text>
+        </svg>
+        <p>AとBは、動画の長さも、振りはじめる場面もバラバラです。そこで、<b>それぞれの「振りはじめ」に印をつけて</b>そろえます。</p>
+        <ol class="plain"><li>動画Aを、振りはじめの場面まで動かす。</li><li>「現位置をA開始に」を押す。</li><li>動画Bも同じようにして「現位置をB開始に」を押す。</li><li>「開始位置へ戻す」を押すと、いつでもスタートに戻れます。</li></ol>
+      </details>
+
+      <details><summary>⑤ 大きく見る（拡大と全画面）</summary>
+        <svg class="fig" viewBox="0 0 320 120" role="img" aria-label="ピンチで拡大する図">
+          <rect x="1" y="1" width="318" height="118" rx="10" fill="#0f1520" stroke="#2f3b52"/>
+          <circle cx="100" cy="75" r="12" fill="#eef2f7" opacity=".85"/><circle cx="150" cy="40" r="12" fill="#eef2f7" opacity=".85"/>
+          <path d="M92 83L70 105M158 32L180 12" stroke="#36a882" stroke-width="4" stroke-linecap="round"/>
+          <text x="240" y="62" fill="#eef2f7" font-size="14" text-anchor="middle">2本の指を</text><text x="240" y="82" fill="#eef2f7" font-size="14" text-anchor="middle">ひろげる</text>
+        </svg>
+        <ul class="plain">
+          <li><b>拡大</b>：動画を2本の指でひろげます。大きくしたあとは、1本の指で動かせます。</li>
+          <li><b>AとBの拡大</b>：「骨格・ズーム」タブの「ズーム」で、<b>A・B連動</b>（いっしょに拡大）、<b>A単独</b>、<b>B単独</b>を選びます。</li>
+          <li><b>全画面</b>：動画の右上の <span class="kbd">⛶</span> を押すと、動画だけが大きく出ます。画面をタップすると操作ボタンが出たり消えたりします。<span class="kbd">✕</span> で元にもどります。</li>
+        </ul>
+      </details>
+
+      <details><summary>⑥ 動きを追いかける（ピンと打点）</summary>
+        <svg class="fig" viewBox="0 0 320 130" role="img" aria-label="バット先端の動きを点でたどる図">
+          <rect x="1" y="1" width="318" height="128" rx="10" fill="#0f1520" stroke="#2f3b52"/>
+          <path d="M40 100Q100 20 170 55T290 35" fill="none" stroke="#ffbe0b" stroke-width="2" stroke-dasharray="4 4"/>
+          <g fill="#ffbe0b"><circle cx="40" cy="100" r="7"/><circle cx="85" cy="58" r="7"/><circle cx="135" cy="42" r="7"/><circle cx="190" cy="58" r="7"/><circle cx="245" cy="50" r="7"/><circle cx="290" cy="35" r="7"/></g>
+          <g fill="#11161f" font-size="10" font-weight="bold" text-anchor="middle"><text x="40" y="104">1</text><text x="85" y="62">2</text><text x="135" y="46">3</text><text x="190" y="62">4</text><text x="245" y="54">5</text><text x="290" y="39">6</text></g>
+          <text x="160" y="120" fill="#9fb0c7" font-size="12" text-anchor="middle">バットの先を、順番にタップして点をつなぐ</text>
+        </svg>
+        <p><b>ピン</b>は「ここを見てね」という<b>印</b>です。動画の中で動く場所を、自動で追いかけてくれます。</p>
+        <ul class="plain">
+          <li><b>定点ピンを追加</b>：ボタンを押してから、追いかけたい場所をタップします。ずれたら、指でドラッグして直せます。赤くなったら見失っています。</li>
+          <li><b>先端を手動打点</b>：バットの先をタップすると点が付き、1コマ進みます。くり返すと、先が通った道すじが線になります。速いときは、打点の間隔を2〜3コマにすると楽です。</li>
+          <li><b>打点を1つ戻す</b>：まちがえたときに取り消せます。</li>
+          <li><b>ピン対象</b>：重ねているとき、印をAとBのどちらに付けるかを選びます。</li>
+        </ul>
+      </details>
+
+      <details><summary>⑦ 長さや速さをはかる</summary>
+        <svg class="fig" viewBox="0 0 320 120" role="img" aria-label="基準長の図">
+          <rect x="1" y="1" width="318" height="118" rx="10" fill="#0f1520" stroke="#2f3b52"/>
+          <path d="M40 80L280 40" stroke="#c9d4e4" stroke-width="10" stroke-linecap="round"/>
+          <circle cx="40" cy="80" r="8" fill="#36a882"/><circle cx="280" cy="40" r="8" fill="#36a882"/>
+          <path d="M40 100H280" stroke="#36a882" stroke-width="2"/><path d="M40 94V106M280 94V106" stroke="#36a882" stroke-width="2"/>
+          <text x="160" y="116" fill="#eef2f7" font-size="13" text-anchor="middle">本当の長さ（例：85 cm）</text>
+          <text x="160" y="30" fill="#9fb0c7" font-size="12" text-anchor="middle">両はしを1つずつタップ</text>
+        </svg>
+        <p>動画の中で、<b>本当の長さが分かる物</b>（たとえばバット）を「ものさし」に使います。</p>
+        <ol class="plain"><li>その物の長さ（cm）を、「基準長(cm)」に入れる。</li><li>「基準長を設定」を押す。</li><li>動画Aの上で、その物の<b>両はし</b>を、1つずつタップする。</li></ol>
+        <p class="tip">💡 これで、手元のおおよその速さなどが出ます。平らな映像からの<b>目安</b>なので、くらべるために使ってください。</p>
+      </details>
+
+      <details><summary>⑧ FPS（コマ数）の設定</summary>
+        <svg class="fig" viewBox="0 0 320 150" role="img" aria-label="FPSの図">
+          <rect x="1" y="1" width="318" height="148" rx="10" fill="#0f1520" stroke="#2f3b52"/>
+          <text x="14" y="26" fill="#eef2f7" font-size="13">動画FPS 30：1秒に30枚の絵</text>
+          <g fill="#4ea8de"><rect x="14" y="34" width="22" height="16" rx="3"/><rect x="42" y="34" width="22" height="16" rx="3"/><rect x="70" y="34" width="22" height="16" rx="3"/><rect x="98" y="34" width="22" height="16" rx="3"/><rect x="126" y="34" width="22" height="16" rx="3"/></g><text x="158" y="47" fill="#9fb0c7" font-size="13">…</text>
+          <text x="14" y="86" fill="#eef2f7" font-size="13">撮影FPS 240：撮るときは1秒に240枚</text>
+          <g fill="#ffa94d"><rect x="14" y="94" width="8" height="16" rx="2"/><rect x="26" y="94" width="8" height="16" rx="2"/><rect x="38" y="94" width="8" height="16" rx="2"/><rect x="50" y="94" width="8" height="16" rx="2"/><rect x="62" y="94" width="8" height="16" rx="2"/><rect x="74" y="94" width="8" height="16" rx="2"/><rect x="86" y="94" width="8" height="16" rx="2"/><rect x="98" y="94" width="8" height="16" rx="2"/><rect x="110" y="94" width="8" height="16" rx="2"/><rect x="122" y="94" width="8" height="16" rx="2"/></g><text x="140" y="107" fill="#9fb0c7" font-size="13">…</text>
+          <text x="160" y="138" fill="#36a882" font-size="13" text-anchor="middle">→ 8倍ゆっくり見える（スロー動画）</text>
+        </svg>
+        <ul class="plain">
+          <li><b>動画FPS</b>：その動画が、1秒に何枚の絵（コマ）でできているか。ふつうは 30 か 60 です。</li>
+          <li><b>撮影FPS</b>：撮ったときのカメラの設定です。スロー撮影なら 120 や 240 です。</li>
+          <li>2つが同じなら、動画の時間がそのまま本当の時間です。ちがうときは、本当の時間に直して計算します。</li>
+        </ul>
+        <p class="tip">💡 迷ったら、スマホのカメラ設定（例：1080p・240fps）を見て入れましょう。</p>
+      </details>
+
+      <details><summary>⑨ こまったときは</summary>
+        <div class="qa"><b>Q. 骨組み（骨格）が出ません</b><span>はじめて使うときは、ネットにつながっている場所で開いてください。</span></div>
+        <div class="qa"><b>Q. 動きがカクカクします</b><span>「骨格」をOFFにするか、「動画B 色味」を「なし」にしてみてください。</span></div>
+        <div class="qa"><b>Q. 印（ピン）が赤くなりました</b><span>見失っています。正しい場所へドラッグすると、そこから追いかけ直します。</span></div>
+        <div class="qa"><b>Q. 最初からやり直したい</b><span>ページを開き直します。設定は残ります。</span></div>
+      </details>
+
+      <details id="guideNotes"><summary>更新履歴</summary><div id="guideNotesBody"></div></details>
+    </div>
+  </div>
   <div class="video-pool">
     <video id="videoA" playsinline webkit-playsinline muted preload="auto" disablepictureinpicture></video>
     <video id="videoB" playsinline webkit-playsinline muted preload="auto" disablepictureinpicture></video>
@@ -579,9 +788,9 @@
 
     const stage = document.getElementById("stage");
     const canvasA = document.getElementById("canvasA");
-    const ctxA = canvasA.getContext("2d");
+    const ctxA = canvasA.getContext("2d", { alpha: false }); // 不透明にして合成を軽くする（背景は黒のため見た目は同じ）
     const canvasB = document.getElementById("canvasB");
-    const ctxB = canvasB.getContext("2d");
+    const ctxB = canvasB.getContext("2d", { alpha: false });
 
     const patchWorkCanvas = document.getElementById("patchWorkCanvas");
     const patchWorkCtx = patchWorkCanvas.getContext("2d", { willReadFrequently: true });
@@ -657,6 +866,11 @@
 
     // 2画面 / 重ね合わせ / 開始位置
     let viewMode = "overlay"; // 'overlay' | 'dual'
+    let abTint = "orange"; // 重ね合わせ時の動画Bの色味: orange | dull | off
+    const abTintSelect = document.getElementById("abTintSelect");
+    const bThinSelect = document.getElementById("bThinSelect");
+    let bThin = 1; // 再生中のB骨格推定の間引き（停止中・コマ送りは常に全コマ）
+    bThinSelect.addEventListener("change", () => { bThin = Number(bThinSelect.value) || 1; });
     let startTimeA = 0;
     let startTimeB = 0;
     let overlayAlpha = 0.45;
@@ -986,14 +1200,16 @@
       const w = getWristMidpointPx(currentLandmarksB);
       if (w) { wristTrailB.push(w); if (wristTrailB.length > 240) wristTrailB.shift(); }
       if (!poseBReady) { poseBReady = true; statusNote.textContent = READY_MSG; }
-      renderFrames();
+      renderSoon();
     }
     // 動画Bの現在コマ：ピン追尾（同期）→骨格（非同期・処理中なら間引き）
+    let bCnt = 0;
     async function processFrameB() {
       if (!videoB.videoWidth) return;
       if (!pinsB.length && !showPoseB) return;
       runOn(srcB, updateTrackedPins);
-      if (showPoseB && !poseBFailed && ensurePoseB()) {
+      const skipPose = bThin > 1 && !videoB.paused && (bCnt++ % bThin) !== 0;
+      if (showPoseB && !skipPose && !poseBFailed && ensurePoseB()) {
         if (poseBBusy) { poseBQueued = true; return; }
         poseBBusy = true;
         try { const t0 = performance.now(); await poseB.send({ image: videoB }); perfAdd("poseB", performance.now() - t0); }
@@ -1006,7 +1222,7 @@
         poseBQueued = false;
         if (again) { processFrameB(); return; } // 再生中は間引く。停止中は最後のコマまで追いつく
       } else if (!showPoseB) { currentLandmarksB = null; }
-      renderFrames();
+      renderSoon();
     }
 
     // ---- ズーム表示：Canvas内で元動画から直接切り出す（拡大しても粗くならず、CSS拡大より軽い） ----
@@ -1019,6 +1235,25 @@
       const kx = video.videoWidth / W, ky = video.videoHeight / H;
       ctx.drawImage(video, cx0 * kx, cy0 * ky, (cx1 - cx0) * kx, (cy1 - cy0) * ky,
         (cx0 - qx0) * z, (cy0 - qy0) * z, (cx1 - cx0) * z, (cy1 - cy0) * z);
+    }
+    const cacheA = { cv: document.createElement("canvas"), key: "" }, cacheB = { cv: document.createElement("canvas"), key: "" };
+    cacheA.cx = cacheA.cv.getContext("2d"); cacheB.cx = cacheB.cv.getContext("2d");
+    // 再生中は、動画からの読み出し（重い処理）を「コマが変わったとき」だけにする。停止中・通知が来ないときは従来どおり直接描く
+    function drawVideoCached(ctx, video, v, ox, oy, cache, tintFill) {
+      const clk = video === videoA ? clkA : clkB;
+      const live = clk.alive();
+      if (!live && !tintFill) { drawVideoView(ctx, video, v, ox, oy); return; }
+      const W = canvasA.width, H = canvasA.height;
+      const key = live ? clk.n + "|" + v.z + "|" + v.x + "|" + v.y + "|" + ox + "|" + oy + "|" + W + "x" + H + "|" + (tintFill || "") : "";
+      if (!live || cache.key !== key) {
+        if (cache.cv.width !== W) cache.cv.width = W;
+        if (cache.cv.height !== H) cache.cv.height = H;
+        const c = cache.cx; c.clearRect(0, 0, W, H);
+        drawVideoView(c, video, v, ox, oy);
+        if (tintFill) { c.globalCompositeOperation = "source-atop"; c.fillStyle = tintFill; c.fillRect(0, 0, W, H); c.globalCompositeOperation = "source-over"; }
+        cache.key = key;
+      }
+      ctx.drawImage(cache.cv, 0, 0);
     }
     function drawWithView(ctx, D, v, ox, oy) {
       K = 1 / v.z;
@@ -1045,7 +1280,7 @@
       }
       updateSpeedFromWrist(latestWristPx);
       updateTrackedPins();
-      renderFrames();
+      renderSoon();
     }
     if (pose) pose.onResults(handlePoseResults);
 
@@ -1091,7 +1326,9 @@
 
     function setText(el, v) { if (el._t !== v) { el._t = v; el.textContent = v; } }
     function setMax(el, v) { if (el._m !== v) { el._m = v; el.max = v; } }
+    let lastSeekUi = 0, lastMetricsUi = 0;
     function updateSeekBars() {
+      if (!videoA.paused && !scrubbing) { const nw = performance.now(); if (nw - lastSeekUi < 100) return; lastSeekUi = nw; }
       const durA = videoA.duration || 0;
       const curA = videoA.currentTime || 0;
       setMax(seekA, durA > 0 ? durA : 100);
@@ -1106,6 +1343,8 @@
     }
 
     function updateMetrics() {
+      if (document.body.classList.contains("vfull")) return; // 全画面中はパネルが見えない
+      if (!videoA.paused) { const nw = performance.now(); if (nw - lastMetricsUi < 150) return; lastMetricsUi = nw; }
       const fps = Math.max(1, Number(fpsInput.value) || 120);
       const t = videoA.currentTime || 0;
       setText(timeVal, `${t.toFixed(3)} s`);
@@ -1314,11 +1553,16 @@
 
     const phoneMQ = window.matchMedia("(max-width: 600px), (max-height: 500px)");
     let renderQueued = false;
+    // 再生中は、次のコマの描画で骨格やピンもまとめて描く（結果が届くたびに描くと、描画回数が増えて重くなる）
+    function renderSoon() { if (!videoA.paused && !manualPlaying) return; renderFrames(); }
+    let renderTok = 0;
     function renderFrames() {
       if (renderQueued) return;
-      renderQueued = true;
-      requestAnimationFrame(() => { renderQueued = false; const t0 = performance.now(); renderFramesNow(); perfAdd("render", performance.now() - t0); });
+      renderQueued = true; const my = renderTok;
+      requestAnimationFrame(() => { renderQueued = false; if (my !== renderTok) return; const t0 = performance.now(); renderFramesNow(); perfAdd("render", performance.now() - t0); });
     }
+    // 新しいコマが出た瞬間に、予約せずその場で描く（予約すると1回ぶん遅れ、コマを飛ばすことがある）
+    function renderNowSync() { renderTok++; const t0 = performance.now(); renderFramesNow(); perfAdd("render", performance.now() - t0); }
     function renderFramesNow() {
       updateSeekBars();
       if (!videoA.videoWidth || !videoA.videoHeight) return;
@@ -1334,12 +1578,12 @@
         stage.classList.toggle("stack", videoA.videoWidth > videoA.videoHeight && phoneMQ.matches);
 
         ctxA.clearRect(0, 0, W, H);
-        drawVideoView(ctxA, videoA, viewA, 0, 0);
+        drawVideoCached(ctxA, videoA, viewA, 0, 0, cacheA);
         drawWithView(ctxA, DA, viewA, 0, 0);
 
         ctxB.clearRect(0, 0, W, H);
         if (bReady) {
-          drawVideoView(ctxB, videoB, viewB, 0, 0);
+          drawVideoCached(ctxB, videoB, viewB, 0, 0, cacheB);
           drawWithView(ctxB, DB, viewB, 0, 0);
         } else {
           ctxB.fillStyle = "#141c28";
@@ -1353,11 +1597,12 @@
         canvasB.style.display = "none";
 
         ctxA.clearRect(0, 0, W, H);
-        drawVideoView(ctxA, videoA, viewA, 0, 0);
+        drawVideoCached(ctxA, videoA, viewA, 0, 0, cacheA);
         if (bReady && overlayAlpha > 0) {
           ctxA.save();
           ctxA.globalAlpha = overlayAlpha;
-          drawVideoView(ctxA, videoB, viewB, offsetX, offsetY);
+          if (abTint === "off") drawVideoCached(ctxA, videoB, viewB, offsetX, offsetY, cacheB);
+          else drawVideoCached(ctxA, videoB, viewB, offsetX, offsetY, cacheB, abTint === "dull" ? "rgba(128,128,128,0.6)" : "rgba(255,140,30,0.34)"); // Bだけ色を重ねてから合成（Aと見分けるため）
           ctxA.restore();
         }
         drawWithView(ctxA, DA, viewA, 0, 0);
@@ -1396,7 +1641,7 @@
       }
     }
 
-    let lastSyncFix = 0, starting = false;
+    let lastSyncFix = 0, starting = false, lastKeepSync = 0;
     // 動画のシークが終わり、コマが取れる状態になるまで待つ（最大ms）
     function waitVideoReady(v, ms) {
       return new Promise((res) => {
@@ -1409,31 +1654,72 @@
     }
     function keepSyncDuringPlay() {
       if (!videoB.src || videoA.paused || videoA.ended) return;
+      const nw = performance.now(); if (nw - lastKeepSync < 100) return; lastKeepSync = nw;
       const elapsedA = Math.max(0, videoA.currentTime - startTimeA);
       const expectedB = Math.min(videoB.duration || Infinity, startTimeB + elapsedA);
-      const drift = Math.abs(videoB.currentTime - expectedB);
+      const diff = videoB.currentTime - expectedB; // プラス＝Bが進みすぎ
+      const ad = Math.abs(diff), base = videoA.playbackRate || 1;
       const nowMs = performance.now();
-      // シーク中・直前に補正した直後は触らない（連続シークでBが止まりコマ落ちするため）
-      if (drift > 0.12 && expectedB >= 0 && !videoB.seeking && nowMs - lastSyncFix > 500) {
-        lastSyncFix = nowMs;
+      if (ad > 0.4 && expectedB >= 0 && !videoB.seeking && nowMs - lastSyncFix > 800) {
+        lastSyncFix = nowMs; // 大きなズレだけシークで直す（シークすると一瞬止まって見えるため）
         videoB.currentTime = expectedB;
+        videoB.playbackRate = base;
+      } else if (!videoB.seeking) {
+        // 小さなズレは、再生速度をほんの少し変えて自然に寄せる
+        const k = ad > 0.05 ? Math.max(-0.03, Math.min(0.03, -diff * 0.5)) : 0;
+        const want = base * (1 + k);
+        if (Math.abs(videoB.playbackRate - want) > 0.005) videoB.playbackRate = want;
       }
       if (videoB.paused && !videoB.ended && expectedB < (videoB.duration || 0)) {
         videoB.play().catch(() => {});
       }
     }
 
+    // 新しいコマの検出：ブラウザの「コマが表示された」通知を使う（currentTimeは滑らかに動くため、時刻の比較だと毎回「新しい」と判定され、描画が2倍になる）
     let lastLoopT = -1;
+    const HAS_RVFC = typeof HTMLVideoElement !== "undefined" && "requestVideoFrameCallback" in HTMLVideoElement.prototype;
+    // 動画ごとの「新しいコマが出た」通知。n はコマが出るたびに増える番号（描画キャッシュの目印にも使う）
+    // 描画は通知の中で直接行う（次の描画の時間まで待つと、コマが出た瞬間からずれて、コマを飛ばすことがある）
+    function makeClock(v, onFrame) {
+      const c = { v, on: false, tok: 0, at: 0, last: 0, lastT: -1, n: 0 };
+      c.arm = () => {
+        if (!HAS_RVFC) return;
+        const now = performance.now();
+        if (c.on && now - c.at < 500) return;
+        c.on = true; c.at = now; const my = ++c.tok;
+        v.requestVideoFrameCallback(() => {
+          if (my !== c.tok) return;
+          c.on = false; c.last = performance.now(); c.n++;
+          if (!v.paused) { c.arm(); onFrame(); }
+        });
+      };
+      c.start = () => { c.on = false; c.last = performance.now(); c.lastT = -1; c.arm(); };
+      c.alive = () => HAS_RVFC && !v.paused && performance.now() - c.last <= 150;
+      // 通知が来ない環境の保険：時刻が動画1コマ分ほど進んだら新しいコマとみなす
+      c.tick = () => {
+        if (HAS_RVFC && performance.now() - c.last <= 150) return false;
+        const t = v.currentTime, minDt = 0.7 / Math.max(24, Number(fpsInput.value) || 30);
+        if (Math.abs(t - c.lastT) >= minDt) { c.lastT = t; c.n++; return true; }
+        return false;
+      };
+      return c;
+    }
+    const clkA = makeClock(videoA, () => { processCurrentFrame(); }); // 映像は解析を待たずに先に描く（骨格は解析が済み次第、追って重ねる）
+    const clkB = makeClock(videoB, () => { processFrameB(); });      // 解析は待たない（処理中なら間引き）
+    function startFrameClock() { clkA.start(); if (videoB.src) clkB.start(); }
     async function loopDuringPlay() {
-      if (videoA.paused || videoA.ended) { loopActive = false; lastLoopT = -1; return; }
+      if (videoA.paused || videoA.ended) {
+        loopActive = false; lastLoopT = -1;
+        processCurrentFrame(); processFrameB(); // 停止した位置の解析を仕上げる
+        return;
+      }
       loopActive = true;
       keepSyncDuringPlay();
-      const tNow = videoA.currentTime;
-      if (tNow !== lastLoopT) { // 新しいコマのときだけ解析・描画（60Hz画面×30fps動画の二重処理を防ぐ）
-        lastLoopT = tNow;
-        processFrameB(); // Bは待たない（処理中なら間引き）
-        await processCurrentFrame();
-      }
+      clkA.arm(); if (videoB.src) clkB.arm();
+      if (clkA.tick()) processCurrentFrame();                                   // 通知が来ない環境のみ
+      if (videoB.src && !videoB.paused && clkB.tick()) processFrameB();
+      renderNowSync(); // AとBを同じ条件で毎回描く（保存した絵を使うので軽い）
+
       requestAnimationFrame(loopDuringPlay);
     }
 
@@ -1459,18 +1745,39 @@
     });
     window.addEventListener("resize", () => renderFrames());
 
+    // ---- 予期しない再生を止める：再生してよいのは「再生ボタン」か「読み込み直後の準備」のときだけ ----
+    const gA = { v: videoA, allow: false, priming: false, stable: 0, busy: false };
+    const gB = { v: videoB, allow: false, priming: false, stable: 0, busy: false };
+    [gA, gB].forEach((g) => {
+      const v = g.v;
+      const mark = () => { if (!g.busy && v.paused && !v.seeking) g.stable = v.currentTime; }; // 最後に止まっていた位置
+      v.addEventListener("seeked", mark); v.addEventListener("pause", mark);
+      v.addEventListener("loadedmetadata", () => { g.stable = 0; });
+      const stop = () => {
+        if (g.busy || v.paused || g.allow || g.priming) return;
+        if (g === gB && gA.allow) return; // Bは、Aの再生に合わせて動いてよい
+        g.busy = true; v.pause();
+        settleAt(v, g.stable, () => { g.busy = false; renderFrames(); if (g === gA) processCurrentFrame(); });
+      };
+      v.addEventListener("play", stop); v.addEventListener("timeupdate", stop);
+    });
+    videoA.addEventListener("pause", () => { gA.allow = false; });
+    videoA.addEventListener("ended", () => { videoB.pause(); gA.allow = false; }); // Aが終わったらBも止める
+
     // iOSは読み込み直後にフレームが取れないことがあるため、一瞬だけ再生→停止して初期化する
+    // （再生が始まった瞬間に止める。iOSは play() の完了が遅れることがあり、その間に先へ進んでしまうため）
     function primeVideo(v, cb) {
-      v.muted = true;
-      const finish = () => { cb && cb(); };
-      try {
-        const p = v.play();
-        if (p && p.then) {
-          p.then(() => { v.pause(); finish(); }).catch(finish);
-        } else {
-          v.pause(); finish();
-        }
-      } catch (e) { finish(); }
+      const g = v === videoA ? gA : gB;
+      v.muted = true; g.priming = true;
+      let fin = false, tm = 0;
+      const finish = () => {
+        if (fin) return; fin = true; clearTimeout(tm);
+        v.removeEventListener("playing", finish);
+        v.pause(); g.priming = false; cb && cb();
+      };
+      v.addEventListener("playing", finish);
+      tm = setTimeout(finish, 700); // 始まらなくても必ず終わらせる
+      try { const p = v.play(); if (p && p.catch) p.catch(finish); } catch (e) { finish(); }
     }
 
     function seekTo(v, t) {
@@ -1552,9 +1859,12 @@
       videoA.load();
     });
 
+    let keepA = null; // Bを読み込む直前のAの位置
     fileInputB.addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
+      videoA.pause(); // 読み込み中は再生を止める
+      keepA = videoA.src ? videoA.currentTime : null;
       videoB.pause();
       startTimeB = 0;
       pinsB = []; currentLandmarksB = null; wristTrailB = []; srcB.stamp = "";
@@ -1574,11 +1884,31 @@
       canvasA.height = Math.round(videoA.videoHeight * scale);
       applyPlaybackRate();
       updateSeekBars();
-      primeVideo(videoA, () => { videoA.currentTime = 0; });
+      primeVideo(videoA, () => settleAt(videoA, 0, showFirstFrame));
     });
+    // 動画を目的の位置で確実に止める：一瞬の再生で進んだ分を戻し、止まって準備ができてから done を呼ぶ
+    // （iOSは currentTime の指定を無視したり seeked を返さないことがあるため、確認しながら繰り返す）
+    function settleAt(v, t, done) {
+      let n = 0;
+      (function chk() {
+        if (!v.paused) v.pause();
+        const tgt = Math.max(0, Math.min(v.duration || t, t));
+        if (!v.seeking && Math.abs(v.currentTime - tgt) > 0.02) v.currentTime = tgt;
+        else if (!v.seeking && v.readyState >= 2) { done && done(); return; }
+        if (++n < 40) setTimeout(chk, 80); else done && done();
+      })();
+    }
+    function showFirstFrame() { // 位置が0に戻って止まってから描く（先のコマを一瞬出さない）
+      renderFrames(); processCurrentFrame();
+      if (videoA.requestVideoFrameCallback) videoA.requestVideoFrameCallback(() => { if (videoA.paused && videoA.currentTime < 0.05) renderFrames(); });
+    }
 
     videoB.addEventListener("loadedmetadata", () => {
-      primeVideo(videoB, () => seekVideoBAndRender(startTimeB));
+      primeVideo(videoB, () => settleAt(videoB, startTimeB, () => {
+        // Aは読み込み前の位置に戻す（Bの読み込みでAが動いてしまうのを防ぐ）
+        if (keepA !== null && Math.abs(videoA.currentTime - keepA) > 0.02) settleAt(videoA, keepA, () => { renderFrames(); processFrameB(); });
+        else { renderFrames(); processFrameB(); }
+      }));
     });
 
     videoB.addEventListener("loadeddata", () => {
@@ -1665,9 +1995,11 @@
           }
           await waitVideoReady(videoA, 500);
           lastSyncFix = performance.now();
+          gA.allow = true;
           const pa = videoA.play();
           if (videoB.src) videoB.play().catch(() => {});
-          if (pa && pa.catch) pa.catch(() => {});
+          if (pa && pa.catch) pa.catch(() => { gA.allow = false; });
+          startFrameClock();
           if (!loopActive) loopDuringPlay();
         } finally { starting = false; }
       } else {
@@ -1707,6 +2039,7 @@
     prevFrameBtn.addEventListener("click", () => stepFrame(-1));
     nextFrameBtn.addEventListener("click", () => stepFrame(1));
 
+    abTintSelect.addEventListener("change", () => { abTint = abTintSelect.value; renderFrames(); });
     overlayAlphaInput.addEventListener("input", () => {
       const pct = Number(overlayAlphaInput.value);
       overlayAlpha = pct / 100;
@@ -2123,8 +2456,91 @@
       window.addEventListener("resize", fit); window.addEventListener("orientationchange", fit);
       fit();
     })();
+    // ---- v23：色味の凡例・動画だけの全画面 ----
+    (function () {
+      const vcol = document.getElementById("vcol"), fsBtn = document.getElementById("fullBtn");
+      const lg = document.getElementById("badgeAB"), nm = document.getElementById("abName");
+      function legend() {
+        const show = viewMode !== "dual" && !!videoB.src && abTint !== "off";
+        lg.style.display = show ? "" : "none";
+        const t = abTint === "dull" ? "くすみ" : "オレンジ";
+        if (nm.textContent !== t) nm.textContent = t;
+      }
+      [viewModeSelect, abTintSelect].forEach(e => e.addEventListener("change", legend));
+      videoB.addEventListener("loadedmetadata", legend);
+      setInterval(legend, 800);
+      legend();
+      let hideT = 0;
+      const playing = () => manualPlaying || !videoA.paused;
+      function showCtl() {
+        document.body.classList.remove("hidectl"); clearTimeout(hideT);
+        hideT = setTimeout(() => document.body.classList.add("hidectl"), 2500); // 再生中も停止中も、少し経てば消す
+      }
+      const nativeFs = () => document.fullscreenElement || document.webkitFullscreenElement;
+      function enter() {
+        document.body.classList.add("vfull"); fsBtn.textContent = "✕"; showCtl();
+        try { const f = vcol.requestFullscreen || vcol.webkitRequestFullscreen; const p = f && f.call(vcol); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+        renderFrames();
+      }
+      function exit() {
+        clearTimeout(hideT);
+        document.body.classList.remove("vfull", "hidectl"); fsBtn.textContent = "⛶"; lastSeekUi = lastMetricsUi = 0;
+        try { if (nativeFs()) { const f = document.exitFullscreen || document.webkitExitFullscreen; const p = f && f.call(document); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+        renderFrames();
+      }
+      fsBtn.addEventListener("click", () => document.body.classList.contains("vfull") ? exit() : enter());
+      vcol.addEventListener("click", (e) => {
+        if (!document.body.classList.contains("vfull") || e.target.closest(".controls") || e.target === fsBtn) return;
+        if (document.body.classList.contains("hidectl")) showCtl(); else document.body.classList.add("hidectl"); // タップで表示/非表示
+      });
+      vcol.addEventListener("pointerdown", (e) => { if (e.target.closest(".controls")) showCtl(); });
+      document.getElementById("seekA").addEventListener("input", () => { if (document.body.classList.contains("vfull")) showCtl(); });
+      ["play", "pause"].forEach(ev => videoA.addEventListener(ev, () => { if (document.body.classList.contains("vfull")) showCtl(); }));
+      const onFs = () => { if (!nativeFs() && document.body.classList.contains("vfull") && vcol.requestFullscreen) exit(); };
+      document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
+    })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v22.1";
+    const APP_VERSION = "v24.6";
+    // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
+    const RELEASE_NOTES = [
+      { v: "v24.6", t: ["動画Bの骨格を、再生中は間引ける設定を追加", "コマ落ちが気になるときにお試しください"] },
+      { v: "v24.5", t: ["全画面での再生がなめらかになりました", "全体の動作が軽くなりました"] },
+      { v: "v24.4", t: ["動画を読み込んだとき、動画が勝手に進まないようにしました"] },
+      { v: "v24.3", t: ["読み込み直後に、先のコマが一瞬出る不具合を直しました", "Bを読み込むと、Aが勝手に進む不具合を直しました"] },
+      { v: "v24.2", t: ["動画を読み込むと、最初のコマがすぐ表示されます", "動画Bの再生がなめらかになりました"] },
+      { v: "v24.1", t: ["使い方ガイドが、図つきでわかりやすくなりました"] },
+      { v: "v24", t: ["使い方ガイドを追加しました（設定タブ）", "更新内容をお知らせするようになりました"] },
+      { v: "v23.1", t: ["再生がなめらかになりました", "全画面の操作が控えめになりました"] },
+      { v: "v23", t: ["重ね合わせでAとBを色で見分けられます", "動画だけの全画面表示を追加しました"] },
+      { v: "v22", t: ["再生ボタンが大きくなりました", "拡大ルーペが見やすくなりました", "最初の再生がなめらかになりました"] }
+    ];
+    (function () {
+      const guide = document.getElementById("guide"), card = document.getElementById("whatsnew");
+      const openGuide = () => { guide.hidden = false; document.body.classList.add("guideopen"); guide.scrollTop = 0; dismiss(); };
+      const closeGuide = () => { guide.hidden = true; document.body.classList.remove("guideopen"); };
+      document.getElementById("guideBtn").addEventListener("click", openGuide);
+      document.getElementById("guideClose").addEventListener("click", closeGuide);
+      document.getElementById("guideNotesBody").innerHTML = RELEASE_NOTES.map(n => "<p><b>" + n.v + "</b></p><ul>" + n.t.map(x => "<li>" + x + "</li>").join("") + "</ul>").join("");
+      let timer = 0;
+      function dismiss() {
+        clearTimeout(timer); card.hidden = true;
+        document.removeEventListener("pointerdown", onTouch, true); document.removeEventListener("scroll", dismiss, true);
+      }
+      function onTouch(e) { if (!card.contains(e.target)) dismiss(); } // 触ったら消える（そのタップは通常どおり効く）
+      const KEY = "swingAnalyzer.seenVersion";
+      let seen = null; try { seen = localStorage.getItem(KEY); } catch (e) {}
+      if (seen === APP_VERSION) return;
+      try { localStorage.setItem(KEY, APP_VERSION); } catch (e) {}
+      const first = !seen, note = RELEASE_NOTES.find(n => n.v === APP_VERSION);
+      if (!first && !note) return;
+      document.getElementById("wnTitle").textContent = first ? "はじめての方へ" : "更新しました（" + APP_VERSION + "）";
+      document.getElementById("wnList").innerHTML = first ? "<li>最初に使い方をご覧ください</li>" : note.t.slice(0, 3).map(x => "<li>" + x + "</li>").join("");
+      const more = document.getElementById("wnMore"); more.textContent = first ? "使い方を見る" : "くわしく見る";
+      more.addEventListener("click", () => { openGuide(); if (!first) document.getElementById("guideNotes").open = true; });
+      card.hidden = false;
+      setTimeout(() => { document.addEventListener("pointerdown", onTouch, true); document.addEventListener("scroll", dismiss, true); }, 300);
+      timer = setTimeout(dismiss, 9000);
+    })();
     let lastCheck = 0, updateShown = false;
     async function checkUpdate() {
       if (updateShown || Date.now() - lastCheck < 15000) return;
@@ -2159,7 +2575,7 @@
       try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify({
           fps: fpsInput.value, cap: captureFpsInput.value, ref: refLengthCmInput.value, speed: speedRateSelect.value,
-          view: viewModeSelect.value, alpha: overlayAlphaInput.value, zt: zoomTargetSelect.value, pt: pinTargetSelect.value
+          view: viewModeSelect.value, alpha: overlayAlphaInput.value, zt: zoomTargetSelect.value, pt: pinTargetSelect.value, tint: abTintSelect.value, bthin: bThinSelect.value
         }));
       } catch (e) { /* 保存できなくても動作に影響なし */ }
     }
@@ -2175,6 +2591,8 @@
         if (has(viewModeSelect, s.view)) { viewModeSelect.value = s.view; viewMode = s.view; }
         if (has(zoomTargetSelect, s.zt)) zoomTargetSelect.value = s.zt;
         if (has(pinTargetSelect, s.pt)) pinTargetSelect.value = s.pt;
+        if (has(bThinSelect, s.bthin)) { bThinSelect.value = s.bthin; bThin = Number(s.bthin); }
+        if (has(abTintSelect, s.tint)) { abTintSelect.value = s.tint; abTint = s.tint; }
         if (Number(s.alpha) >= 0 && Number(s.alpha) <= 100) {
           overlayAlphaInput.value = s.alpha;
           overlayAlpha = Number(s.alpha) / 100;
@@ -2182,7 +2600,7 @@
         }
       } catch (e) { /* 壊れた保存値は無視 */ }
     }
-    [fpsInput, captureFpsInput, refLengthCmInput, speedRateSelect, viewModeSelect, overlayAlphaInput, zoomTargetSelect, pinTargetSelect].forEach((el) => {
+    [fpsInput, captureFpsInput, refLengthCmInput, speedRateSelect, viewModeSelect, overlayAlphaInput, zoomTargetSelect, pinTargetSelect, abTintSelect, bThinSelect].forEach((el) => {
       el.addEventListener("change", saveSettings);
     });
     loadSettings();
