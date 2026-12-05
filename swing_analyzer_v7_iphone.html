@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.11 iPhone対応</title>
+  <title>スイング動作解析 v24.13 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -406,7 +406,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.11</h1>
+  <h1>野球スイング動作解析 v24.13</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -508,8 +508,9 @@
         <span>骨格の精度</span>
         <select id="poseQualitySelect">
           <option value="std">標準（軽い）</option>
-          <option value="pause">止めたときだけ高精度</option>
-          <option value="always">再生中も高精度（重い）</option>
+          <option value="pause" selected>止めたときだけ高精度（おすすめ）</option>
+          <option value="a">再生中は動画Aだけ高精度</option>
+          <option value="always">再生中はAもBも高精度（重い）</option>
         </select>
       </div>
       <div class="metric">
@@ -780,8 +781,27 @@
         <p class="tip">💡 「--」は、まだ計算できないという意味です。骨格が出ていない、基準長が未設定、などが理由です。</p>
       </details>
 
-      <details><summary>⑩ こまったときは</summary>
+      <details><summary>⑩ 骨格の精度（足がずれるとき）</summary>
+        <svg class="fig" viewBox="0 0 320 120" role="img" aria-label="骨格の精度の図">
+          <rect x="1" y="1" width="318" height="118" rx="10" fill="#0f1520" stroke="#2f3b52"/>
+          <text x="14" y="26" fill="#eef2f7" font-size="13">標準：はやいけれど、足がずれることがある</text>
+          <rect x="14" y="36" width="130" height="14" rx="7" fill="#36a882"/><text x="152" y="47" fill="#9fb0c7" font-size="12">軽い</text>
+          <text x="14" y="78" fill="#eef2f7" font-size="13">高精度：ていねいで、足が合いやすい</text>
+          <rect x="14" y="88" width="270" height="14" rx="7" fill="#ffa94d"/><text x="14" y="114" fill="#9fb0c7" font-size="12">そのぶん、2倍ほど時間がかかる</text>
+        </svg>
+        <p>骨格（体の線）を見つける作業には、「標準」と「高精度」があります。高精度は、くらい服や、足がブレた場面でも合いやすくなります。</p>
+        <ul class="plain">
+          <li><b>標準</b>：いちばん軽いです。</li>
+          <li><b>止めたときだけ高精度</b>：再生中は標準、止めたりコマ送りしたりすると高精度。<b>はじめはこれです。</b></li>
+          <li><b>再生中は動画Aだけ高精度</b>：メインのAだけ、動かしているときも高精度にします。</li>
+          <li><b>再生中はAもBも高精度</b>：いちばんていねいですが、とても重いです。</li>
+        </ul>
+        <p class="tip">💡 「設定」タブの「骨格の精度」で選べます。高精度は、はじめて使うときに少し読み込みます（ネットが必要です）。動きがカクカクしたら、「標準」にもどしましょう。</p>
+      </details>
+
+      <details><summary>⑪ こまったときは</summary>
         <div class="qa"><b>Q. 骨組み（骨格）が出ません</b><span>はじめて使うときは、ネットにつながっている場所で開いてください。</span></div>
+        <div class="qa"><b>Q. 骨格の足がずれます</b><span>止めて見ると、高精度で合いやすくなります。「骨格の精度」を見てください。</span></div>
         <div class="qa"><b>Q. 動きがカクカクします</b><span>「骨格」をOFFにするか、「動画B 色味」を「なし」にしてみてください。</span></div>
         <div class="qa"><b>Q. 印（ピン）が赤くなりました</b><span>見失っています。正しい場所へドラッグすると、そこから追いかけ直します。</span></div>
         <div class="qa"><b>Q. 最初からやり直したい</b><span>ページを開き直します。設定は残ります。</span></div>
@@ -955,7 +975,7 @@
 
     // ---- 骨格の精度：高精度モデルは別インスタンスで、選んだときだけ読み込む ----
     const poseQualitySelect = document.getElementById("poseQualitySelect");
-    let poseQuality = "std";
+    let poseQuality = "pause";
     let poseHi = null, poseHiReady = false, poseBHi = null, poseBHiReady = false;
     const POSE_URL = (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`;
     function makeHiPose(onRes, onReady) {
@@ -967,7 +987,7 @@
         return po;
       } catch (e) { console.error(e); return null; }
     }
-    function useHi(v) { return poseQuality === "always" || (poseQuality === "pause" && (v.paused || (v === videoA && manualPlaying))); }
+    function useHi(v) { return poseQuality === "always" || (poseQuality !== "std" && (v.paused || (v === videoA && (manualPlaying || poseQuality === "a")))); }
     function pickA() { return poseHi && poseHiReady && useHi(videoA) ? poseHi : pose; }
     function pickB() { return poseBHi && poseBHiReady && useHi(videoB) ? poseBHi : poseB; }
     function syncPoseQuality() {
@@ -2596,9 +2616,11 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.11";
+    const APP_VERSION = "v24.13";
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.13", t: ["使い方ガイドに「骨格の精度」の説明を追加しました"] },
+      { v: "v24.12", t: ["骨格の精度に「Aだけ高精度」を追加", "はじめは「止めたときだけ高精度」になります"] },
       { v: "v24.11", t: ["骨格の精度を選べるようにしました（設定）", "止めた画面で足のズレが減ります"] },
       { v: "v24.10", t: ["使い方ガイドに「数字の見かた」を追加しました"] },
       { v: "v24.9", t: ["コマ送り・停止中の骨格のズレを減らしました"] },
