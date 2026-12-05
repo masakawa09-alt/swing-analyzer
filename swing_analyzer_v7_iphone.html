@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.10 iPhone対応</title>
+  <title>スイング動作解析 v24.11 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -406,7 +406,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.10</h1>
+  <h1>野球スイング動作解析 v24.11</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -502,6 +502,14 @@
           <option value="orange">オレンジ</option>
           <option value="dull">くすませる</option>
           <option value="off">なし</option>
+        </select>
+      </div>
+      <div class="metric">
+        <span>骨格の精度</span>
+        <select id="poseQualitySelect">
+          <option value="std">標準（軽い）</option>
+          <option value="pause">止めたときだけ高精度</option>
+          <option value="always">再生中も高精度（重い）</option>
         </select>
       </div>
       <div class="metric">
@@ -945,6 +953,37 @@
       poseFailed = true;
     }
 
+    // ---- 骨格の精度：高精度モデルは別インスタンスで、選んだときだけ読み込む ----
+    const poseQualitySelect = document.getElementById("poseQualitySelect");
+    let poseQuality = "std";
+    let poseHi = null, poseHiReady = false, poseBHi = null, poseBHiReady = false;
+    const POSE_URL = (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`;
+    function makeHiPose(onRes, onReady) {
+      try {
+        const po = new Pose({ locateFile: POSE_URL });
+        po.setOptions({ modelComplexity: 2, smoothLandmarks: true, enableSegmentation: false, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+        po.onResults(onRes);
+        Promise.resolve(po.initialize && po.initialize()).then(onReady).catch((e) => { console.error(e); statusNote.textContent = "高精度モデルを読み込めませんでした。標準のまま動きます。"; });
+        return po;
+      } catch (e) { console.error(e); return null; }
+    }
+    function useHi(v) { return poseQuality === "always" || (poseQuality === "pause" && (v.paused || (v === videoA && manualPlaying))); }
+    function pickA() { return poseHi && poseHiReady && useHi(videoA) ? poseHi : pose; }
+    function pickB() { return poseBHi && poseBHiReady && useHi(videoB) ? poseBHi : poseB; }
+    function syncPoseQuality() {
+      const want = poseQuality !== "std";
+      if (want && !poseHi && pose && !poseFailed) {
+        statusNote.textContent = "高精度モデルを読み込み中です…（初回は少し時間がかかります）";
+        poseHi = makeHiPose(handlePoseResults, () => { poseHiReady = true; statusNote.textContent = READY_MSG; processCurrentFrame(); });
+      }
+      if (want && !poseBHi && poseB && showPoseB) poseBHi = makeHiPose(handlePoseResultsB, () => { poseBHiReady = true; });
+      if (!want) { // 標準に戻したらメモリを解放する
+        if (poseHi && !poseBusy) { try { poseHi.close && poseHi.close(); } catch (e) {} poseHi = null; poseHiReady = false; }
+        if (poseBHi && !poseBBusy) { try { poseBHi.close && poseBHi.close(); } catch (e) {} poseBHi = null; poseBHiReady = false; }
+      }
+    }
+    poseQualitySelect.addEventListener("change", () => { poseQuality = poseQualitySelect.value; syncPoseQuality(); if (videoA.paused) processCurrentFrame(); });
+
     let manualPlaying = false;
     let manualToken = 0;
     let pendingSeekA = null;
@@ -1215,6 +1254,7 @@
       return poseB;
     }
     function releasePoseB() { // OFFにしたらメモリを解放する
+      if (poseBHi && !poseBBusy) { try { poseBHi.close && poseBHi.close(); } catch (err) {} poseBHi = null; poseBHiReady = false; }
       if (poseB && !poseBBusy) { try { poseB.close && poseB.close(); } catch (err) {} poseB = null; poseBReady = false; }
     }
     // 再生中だけ、腰から下（足）の点を落ち着かせる：自信が低い点は前の位置を保ち、動きは軽くならす。停止中・コマ送りは生の値
@@ -1246,7 +1286,7 @@
       currentLandmarksB = calmLegs(results.poseLandmarks || null, smStB, !videoB.paused);
       const w = getWristMidpointPx(currentLandmarksB);
       if (w) { wristTrailB.push(w); if (wristTrailB.length > 240) wristTrailB.shift(); }
-      if (!poseBReady) { poseBReady = true; statusNote.textContent = READY_MSG; }
+      if (!poseBReady) { poseBReady = true; statusNote.textContent = READY_MSG; syncPoseQuality(); }
       renderSoon();
     }
     // 動画Bの現在コマ：ピン追尾（同期）→骨格（非同期・処理中なら間引き）
@@ -1259,7 +1299,7 @@
       if (showPoseB && !skipPose && !poseBFailed && ensurePoseB()) {
         if (poseBBusy) { poseBQueued = true; return; }
         poseBBusy = true;
-        try { const t0 = performance.now(); freshIfJumped(poseB, videoB, "B"); await poseB.send({ image: videoB }); perfAdd("poseB", performance.now() - t0); }
+        try { const t0 = performance.now(); const pz = pickB(); freshIfJumped(pz, videoB, "B"); await pz.send({ image: videoB }); perfAdd("poseB", performance.now() - t0); }
         catch (err) {
           console.error(err); poseBFailed = true; currentLandmarksB = null;
           statusNote.textContent = "動画Bの骨格解析でエラーが発生しました。再読み込みしてください。";
@@ -1673,8 +1713,9 @@
         poseBusy = true;
         try {
           const t0 = performance.now();
-          freshIfJumped(pose, videoA, "A"); // コマ送り・シーク後は、前のコマの姿勢を引きずらせない
-          await pose.send({ image: videoA });
+          const pz = pickA();
+          freshIfJumped(pz, videoA, "A"); // コマ送り・シーク後は、前のコマの姿勢を引きずらせない
+          await pz.send({ image: videoA });
           perfAdd("poseA", performance.now() - t0);
         } catch (err) {
           console.error(err);
@@ -2555,9 +2596,10 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.10";
+    const APP_VERSION = "v24.11";
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.11", t: ["骨格の精度を選べるようにしました（設定）", "止めた画面で足のズレが減ります"] },
       { v: "v24.10", t: ["使い方ガイドに「数字の見かた」を追加しました"] },
       { v: "v24.9", t: ["コマ送り・停止中の骨格のズレを減らしました"] },
       { v: "v24.8", t: ["再生中、左右の足が入れ替わる動きを減らしました"] },
@@ -2634,7 +2676,7 @@
       try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify({
           fps: fpsInput.value, cap: captureFpsInput.value, ref: refLengthCmInput.value, speed: speedRateSelect.value,
-          view: viewModeSelect.value, alpha: overlayAlphaInput.value, zt: zoomTargetSelect.value, pt: pinTargetSelect.value, tint: abTintSelect.value, bthin: bThinSelect.value
+          view: viewModeSelect.value, alpha: overlayAlphaInput.value, zt: zoomTargetSelect.value, pt: pinTargetSelect.value, tint: abTintSelect.value, bthin: bThinSelect.value, pq: poseQualitySelect.value
         }));
       } catch (e) { /* 保存できなくても動作に影響なし */ }
     }
@@ -2650,6 +2692,7 @@
         if (has(viewModeSelect, s.view)) { viewModeSelect.value = s.view; viewMode = s.view; }
         if (has(zoomTargetSelect, s.zt)) zoomTargetSelect.value = s.zt;
         if (has(pinTargetSelect, s.pt)) pinTargetSelect.value = s.pt;
+        if (has(poseQualitySelect, s.pq)) { poseQualitySelect.value = s.pq; poseQuality = s.pq; }
         if (has(bThinSelect, s.bthin)) { bThinSelect.value = s.bthin; bThin = Number(s.bthin); }
         if (has(abTintSelect, s.tint)) { abTintSelect.value = s.tint; abTint = s.tint; }
         if (Number(s.alpha) >= 0 && Number(s.alpha) <= 100) {
@@ -2659,10 +2702,11 @@
         }
       } catch (e) { /* 壊れた保存値は無視 */ }
     }
-    [fpsInput, captureFpsInput, refLengthCmInput, speedRateSelect, viewModeSelect, overlayAlphaInput, zoomTargetSelect, pinTargetSelect, abTintSelect, bThinSelect].forEach((el) => {
+    [fpsInput, captureFpsInput, refLengthCmInput, speedRateSelect, viewModeSelect, overlayAlphaInput, zoomTargetSelect, pinTargetSelect, abTintSelect, bThinSelect, poseQualitySelect].forEach((el) => {
       el.addEventListener("change", saveSettings);
     });
     loadSettings();
+    syncPoseQuality();
   </script>
 </body>
 </html>
