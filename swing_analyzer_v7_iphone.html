@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.15 iPhone対応</title>
+  <title>スイング動作解析 v24.16 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -427,7 +427,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.15</h1>
+  <h1>野球スイング動作解析 v24.16</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -1004,13 +1004,18 @@
     const poseQualitySelect = document.getElementById("poseQualitySelect");
     let poseQuality = "pause";
     let poseHi = null, poseHiReady = false, poseBHi = null, poseBHiReady = false;
+    // 骨格モデルは同時に2つ読み込むと壊れる（標準が動かなくなる）ので、必ず1つずつ順番に読み込む
+    let stdReady = false, hiLoading = 0;
     const POSE_URL = (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`;
     function makeHiPose(onRes, onReady) {
       try {
         const po = new Pose({ locateFile: POSE_URL });
         po.setOptions({ modelComplexity: 2, smoothLandmarks: true, enableSegmentation: false, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
         po.onResults(onRes);
-        Promise.resolve(po.initialize && po.initialize()).then(onReady).catch((e) => { console.error(e); statusNote.textContent = "高精度モデルを読み込めませんでした。標準のまま動きます。"; });
+        hiLoading++;
+        Promise.resolve(po.initialize && po.initialize())
+          .then(() => { hiLoading--; onReady(); syncPoseQuality(); processFrameB(); })
+          .catch((e) => { hiLoading--; console.error(e); statusNote.textContent = "高精度モデルを読み込めませんでした。標準のまま動きます。"; });
         return po;
       } catch (e) { console.error(e); return null; }
     }
@@ -1019,11 +1024,11 @@
     function pickB() { return poseBHi && poseBHiReady && useHi(videoB) ? poseBHi : poseB; }
     function syncPoseQuality() {
       const want = poseQuality !== "std";
-      if (want && !poseHi && pose && !poseFailed) {
+      if (want && !poseHi && pose && !poseFailed && stdReady && !(poseB && !poseBReady) && !hiLoading) {
         statusNote.textContent = "高精度モデルを読み込み中です…（初回は少し時間がかかります）";
         poseHi = makeHiPose(handlePoseResults, () => { poseHiReady = true; statusNote.textContent = READY_MSG; processCurrentFrame(); });
       }
-      if (want && !poseBHi && poseB && showPoseB) poseBHi = makeHiPose(handlePoseResultsB, () => { poseBHiReady = true; });
+      if (want && !poseBHi && poseB && poseBReady && showPoseB && !hiLoading) poseBHi = makeHiPose(handlePoseResultsB, () => { poseBHiReady = true; });
       if (!want) { // 標準に戻したらメモリを解放する
         if (poseHi && !poseBusy) { try { poseHi.close && poseHi.close(); } catch (e) {} poseHi = null; poseHiReady = false; }
         if (poseBHi && !poseBBusy) { try { poseBHi.close && poseBHi.close(); } catch (e) {} poseBHi = null; poseBHiReady = false; }
@@ -1342,6 +1347,7 @@
       if (!videoB.videoWidth || viewMode === "single") return;
       if (!pinsB.length && !showPoseB) return;
       runOn(srcB, updateTrackedPins);
+      if (hiLoading && !poseBReady) return; // 高精度モデルの読み込みが終わってから、Bの骨格を始める
       const skipPose = bThin > 1 && !videoB.paused && (bCnt++ % bThin) !== 0;
       if (showPoseB && !skipPose && !poseBFailed && ensurePoseB()) {
         if (poseBBusy) { poseBQueued = true; return; }
@@ -1429,7 +1435,7 @@
     if (pose) {
       statusNote.textContent = "骨格モデルを読み込み中です…（初回は通信が必要です）";
       Promise.resolve(pose.initialize && pose.initialize())
-        .then(() => { statusNote.textContent = READY_MSG; })
+        .then(() => { stdReady = true; statusNote.textContent = READY_MSG; syncPoseQuality(); })
         .catch((err) => {
           console.error(err);
           poseFailed = true;
@@ -2684,9 +2690,10 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.15";
+    const APP_VERSION = "v24.16";
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.16", t: ["骨格が出なくなる不具合を直しました", "起動直後の読み込みの順番を直しました"] },
       { v: "v24.15", t: ["縦動画が、大きく見られるようになりました", "設定を開くと、動画は少し小さくなります"] },
       { v: "v24.14", t: ["表示に「Aのみ」を追加しました", "動画Bの右上の×で、Bを外せます"] },
       { v: "v24.13", t: ["使い方ガイドに「骨格の精度」の説明を追加しました"] },
