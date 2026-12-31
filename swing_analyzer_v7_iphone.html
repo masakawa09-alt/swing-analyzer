@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.20 iPhone対応</title>
+  <title>スイング動作解析 v24.21 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -434,7 +434,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.20</h1>
+  <h1>野球スイング動作解析 v24.21</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -2745,7 +2745,7 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.20";
+    const APP_VERSION = "v24.21";
     // ---- v24.18：スイングの節目（始動・着地・インパクト）を自動で探す ----
     // 考え方：バッターは、足を上げて踏み込み、ボールを打つ。「前足が上がる」と「手が速く動く」の2つを手がかりにする。
     //  1) 動画を1秒に10コマで調べて、スイングのおおよその位置を探す（粗い調べ）
@@ -2792,22 +2792,28 @@
     function median(a) { const b = a.filter((x) => !Number.isNaN(x)).sort((x, y) => x - y); if (!b.length) return NaN; const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
     function percentile(a, p) { const b = a.slice().sort((x, y) => x - y); if (!b.length) return 0; const r = (b.length - 1) * p / 100, lo = Math.floor(r), hi = Math.ceil(r); return b[lo] + (b[hi] - b[lo]) * (r - lo); }
 
+    // 探索の状況の記録（シークが間に合わなかった回数など。止まったときに、場所を知らせるのに使う）
+    const scanStat = { seekTO: 0, resetMs: 0, frames: 0, where: "" };
+    // 一定時間たっても終わらない処理は、待ち続けずにエラーにする（どこで止まったかを知らせるため）
+    function withTimeout(p, ms, what) {
+      return Promise.race([Promise.resolve(p), new Promise((_, rej) => setTimeout(() => rej(new Error(what + "が" + Math.round(ms / 1000) + "秒たっても終わりません")), ms))]);
+    }
     // 1コマ分の骨格を、見えない動画から取る。人が見つからなければ null
     async function grabPose(sv, t) {
       await new Promise((res) => {
         let done = false; const fin = () => { if (done) return; done = true; sv.removeEventListener("seeked", fin); res(); };
-        sv.addEventListener("seeked", fin); setTimeout(fin, 2500);
+        sv.addEventListener("seeked", fin); setTimeout(() => { if (!done) scanStat.seekTO++; fin(); }, 2500);
         if (Math.abs(sv.currentTime - t) < 0.0005) { fin(); return; }
         sv.currentTime = t;
       });
       let got = null;
       scanCb = (r) => { got = r.poseLandmarks ? r.poseLandmarks.map((p) => [p.x, p.y]) : null; };
       // reset()は重い(描画プログラムを数百個作り直す)ので、毎コマは呼ばない。失敗したときだけ、1回やり直す
-      try { await pose.send({ image: sv }); }
+      try { await withTimeout(pose.send({ image: sv }), 10000, "骨格の処理"); }
       catch (e) {
         await sleepMs(300);
-        try { pose.reset && (await pose.reset()); } catch (e2) {}
-        await pose.send({ image: sv });
+        try { pose.reset && (await withTimeout(pose.reset(), 4000, "リセット")); } catch (e2) {}
+        await withTimeout(pose.send({ image: sv }), 10000, "骨格の処理");
       }
       return got;
     }
@@ -2875,12 +2881,18 @@
       if (!(sv.readyState >= 2)) throw new Error("動画の準備ができていません");
       const dur = sv.duration, W = sv.videoWidth, H = sv.videoHeight;
       const nC = Math.max(1, Math.floor(dur * 10));
-      try { pose.reset && (await pose.reset()); } catch (e) {} // 前の動画の人の位置を忘れさせる（動画ごとに1回だけ）
+      scanStat.where = label + "のリセット";
+      const tr = performance.now();
+      try { pose.reset && (await withTimeout(pose.reset(), 4000, "リセット")); } catch (e) { console.warn(e); } // 前の動画の人の位置を忘れさせる（動画ごとに1回だけ）
+      scanStat.resetMs = Math.round(performance.now() - tr);
       const L = [];
+      const tc0 = performance.now();
       for (let i = 0; i < nC; i++) {
         if (scanCancel) throw new Error("cancel");
+        scanStat.where = `${label} 粗い調べ ${i + 1}/${nC}コマ`;
         L.push(await grabPose(sv, Math.min(dur - 0.02, i / 10)));
-        onProg(`${label}：スイングの位置を探しています`, i / nC * 0.6);
+        const per = (performance.now() - tc0) / (i + 1) / 1000;
+        onProg(`${label}：スイングの位置を探しています（${i + 1}/${nC}コマ、1コマ約${per.toFixed(2)}秒）`, i / nC * 0.6);
       }
       const cands = coarseSwings(L, 10, ankleIdx);
       const res = [];
@@ -2889,6 +2901,7 @@
         const L2 = [];
         for (let i = 0; i < n; i++) {
           if (scanCancel) throw new Error("cancel");
+          scanStat.where = `${label} ${k + 1}回目の細かい調べ ${i + 1}/${n}コマ`;
           const g = await grabPose(sv, t0 + i / 30);
           L2.push(i < 4 ? null : g); // 最初の4コマは、直前の位置の影響が残るので使わない
           onProg(`${label}：${k + 1}回目の節目を調べています`, 0.6 + 0.4 * (k + i / n) / cands.length);
@@ -2917,7 +2930,7 @@
       if (videoB.src) targets.push(["B", videoB]);
       if (!targets.length) { statusNote.textContent = "先に動画を選んでください。"; return; }
       if (!pose || poseFailed || !stdReady) { statusNote.textContent = "骨格モデルの準備がまだです。少し待ってからもう一度押してください。"; return; }
-      scanning = true; scanCancel = false;
+      scanning = true; scanCancel = false; scanStat.seekTO = 0; scanStat.where = "開始前";
       videoA.pause(); if (videoB.src) videoB.pause();
       while (poseBusy || poseBBusy) await sleepMs(30); // 画面側の骨格取りが終わるのを待つ
       scanOverlay.classList.add("show"); scanProg.value = 0; scanTxt.textContent = "";
@@ -2929,11 +2942,11 @@
             scanTxt.textContent = txt; scanProg.value = Math.round((n + f) / targets.length * 100);
           });
         }
-        const msg = targets.map(([k]) => `${k}：${swings[k].length}回`).join("　");
+        const msg = targets.map(([k]) => `${k}：${swings[k].length}回`).join("　") + (scanStat.seekTO ? `、シーク待ち切れ${scanStat.seekTO}回` : "");
         swingNote.textContent = `節目が見つかりました（${msg}、${Math.round((performance.now() - t0) / 1000)}秒）。AとBでそろえたいスイングを選んで、合わせたい瞬間のボタンを押します。見つからないときは、打つ手や撮り方（正面寄り・足が映る）を確かめてください。`;
       } catch (e) {
         if (e.message === "cancel") swingNote.textContent = "中止しました。";
-        else { console.error(e); swingNote.textContent = "節目を探せませんでした：" + e.message + "。骨格が出なくなったときは、ページを読み込み直してください。"; }
+        else { console.error(e); swingNote.textContent = "節目を探せませんでした：" + e.message + "（止まった場所：" + scanStat.where + "／シーク待ち切れ" + scanStat.seekTO + "回）。骨格が出なくなったときは、ページを読み込み直してください。"; }
       } finally {
         scanCb = null; scanning = false; scanOverlay.classList.remove("show");
         try { pose.reset && pose.reset(); } catch (e) {}
@@ -2966,6 +2979,7 @@
 
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.21", t: ["節目探しの進み具合を詳しく表示します", "止まったときは、場所をお知らせします"] },
       { v: "v24.20", t: ["節目探しが途中で止まる不具合を直しました", "探す時間も短くなりました"] },
       { v: "v24.19", t: ["節目を探すと画面が落ちる不具合を直しました"] },
       { v: "v24.18", t: ["スイングの節目を自動で探せます（試験版）", "AとBを、着地の瞬間で合わせられます"] },
