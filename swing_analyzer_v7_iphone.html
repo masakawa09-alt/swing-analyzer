@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.16 iPhone対応</title>
+  <title>スイング動作解析 v24.17 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -427,7 +427,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.16</h1>
+  <h1>野球スイング動作解析 v24.17</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -1457,12 +1457,14 @@
       }
     }
 
-    function calcAngleDeg(a, b, c) {
+    function calcAngleDeg(a, b, c, video) {
       if (!a || !b || !c) return null;
-      const abx = a.x - b.x;
-      const aby = a.y - b.y;
-      const cbx = c.x - b.x;
-      const cby = c.y - b.y;
+      // 骨格の座標は0〜1なので、映像の幅と高さを掛けて実際の形に戻してから測る
+      const w = (video && video.videoWidth) || 1, h = (video && video.videoHeight) || 1;
+      const abx = (a.x - b.x) * w;
+      const aby = (a.y - b.y) * h;
+      const cbx = (c.x - b.x) * w;
+      const cby = (c.y - b.y) * h;
       const dot = abx * cbx + aby * cby;
       const magAB = Math.hypot(abx, aby);
       const magCB = Math.hypot(cbx, cby);
@@ -1501,8 +1503,8 @@
       setText(pinCountBVal, `${pinsB.length} 点`);
       const nowP = performance.now();
       if (nowP - perfShown > 500) { perfShown = nowP; setText(perfVal, `描画${perf.render.toFixed(0)} 追尾${perf.track.toFixed(0)} 骨格A${perf.poseA.toFixed(0)} B${perf.poseB.toFixed(0)}`); }
-      const lB = currentLandmarksB ? calcAngleDeg(currentLandmarksB[23], currentLandmarksB[25], currentLandmarksB[27]) : null;
-      const rB = currentLandmarksB ? calcAngleDeg(currentLandmarksB[24], currentLandmarksB[26], currentLandmarksB[28]) : null;
+      const lB = currentLandmarksB ? calcAngleDeg(currentLandmarksB[23], currentLandmarksB[25], currentLandmarksB[27], videoB) : null;
+      const rB = currentLandmarksB ? calcAngleDeg(currentLandmarksB[24], currentLandmarksB[26], currentLandmarksB[28], videoB) : null;
       setText(leftKneeBVal, lB ? `${lB.toFixed(1)}°` : "--°");
       setText(rightKneeBVal, rB ? `${rB.toFixed(1)}°` : "--°");
 
@@ -1537,8 +1539,8 @@
         return;
       }
 
-      const lAngle = calcAngleDeg(currentLandmarks[23], currentLandmarks[25], currentLandmarks[27]);
-      const rAngle = calcAngleDeg(currentLandmarks[24], currentLandmarks[26], currentLandmarks[28]);
+      const lAngle = calcAngleDeg(currentLandmarks[23], currentLandmarks[25], currentLandmarks[27], videoA);
+      const rAngle = calcAngleDeg(currentLandmarks[24], currentLandmarks[26], currentLandmarks[28], videoA);
 
       setText(leftKneeVal, lAngle ? `${lAngle.toFixed(1)}°` : "--°");
       setText(rightKneeVal, rAngle ? `${rAngle.toFixed(1)}°` : "--°");
@@ -2690,9 +2692,10 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.16";
+    const APP_VERSION = "v24.17";
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.17", t: ["膝の角度の計算ずれを直しました", "前の版の角度とは数値が変わります"] },
       { v: "v24.16", t: ["骨格が出なくなる不具合を直しました", "起動直後の読み込みの順番を直しました"] },
       { v: "v24.15", t: ["縦動画が、大きく見られるようになりました", "設定を開くと、動画は少し小さくなります"] },
       { v: "v24.14", t: ["表示に「Aのみ」を追加しました", "動画Bの右上の×で、Bを外せます"] },
