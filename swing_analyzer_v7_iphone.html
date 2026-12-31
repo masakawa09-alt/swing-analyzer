@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.19 iPhone対応</title>
+  <title>スイング動作解析 v24.20 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -434,7 +434,7 @@
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.19</h1>
+  <h1>野球スイング動作解析 v24.20</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -2745,7 +2745,7 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.19";
+    const APP_VERSION = "v24.20";
     // ---- v24.18：スイングの節目（始動・着地・インパクト）を自動で探す ----
     // 考え方：バッターは、足を上げて踏み込み、ボールを打つ。「前足が上がる」と「手が速く動く」の2つを手がかりにする。
     //  1) 動画を1秒に10コマで調べて、スイングのおおよその位置を探す（粗い調べ）
@@ -2802,8 +2802,13 @@
       });
       let got = null;
       scanCb = (r) => { got = r.poseLandmarks ? r.poseLandmarks.map((p) => [p.x, p.y]) : null; };
-      try { pose.reset && pose.reset(); } catch (e) {}
-      await pose.send({ image: sv });
+      // reset()は重い(描画プログラムを数百個作り直す)ので、毎コマは呼ばない。失敗したときだけ、1回やり直す
+      try { await pose.send({ image: sv }); }
+      catch (e) {
+        await sleepMs(300);
+        try { pose.reset && (await pose.reset()); } catch (e2) {}
+        await pose.send({ image: sv });
+      }
       return got;
     }
 
@@ -2870,6 +2875,7 @@
       if (!(sv.readyState >= 2)) throw new Error("動画の準備ができていません");
       const dur = sv.duration, W = sv.videoWidth, H = sv.videoHeight;
       const nC = Math.max(1, Math.floor(dur * 10));
+      try { pose.reset && (await pose.reset()); } catch (e) {} // 前の動画の人の位置を忘れさせる（動画ごとに1回だけ）
       const L = [];
       for (let i = 0; i < nC; i++) {
         if (scanCancel) throw new Error("cancel");
@@ -2883,7 +2889,8 @@
         const L2 = [];
         for (let i = 0; i < n; i++) {
           if (scanCancel) throw new Error("cancel");
-          L2.push(await grabPose(sv, t0 + i / 30));
+          const g = await grabPose(sv, t0 + i / 30);
+          L2.push(i < 4 ? null : g); // 最初の4コマは、直前の位置の影響が残るので使わない
           onProg(`${label}：${k + 1}回目の節目を調べています`, 0.6 + 0.4 * (k + i / n) / cands.length);
         }
         const r = refineSwing(L2, t0, 30, cands[k], W, H, ankleIdx);
@@ -2926,7 +2933,7 @@
         swingNote.textContent = `節目が見つかりました（${msg}、${Math.round((performance.now() - t0) / 1000)}秒）。AとBでそろえたいスイングを選んで、合わせたい瞬間のボタンを押します。見つからないときは、打つ手や撮り方（正面寄り・足が映る）を確かめてください。`;
       } catch (e) {
         if (e.message === "cancel") swingNote.textContent = "中止しました。";
-        else { console.error(e); swingNote.textContent = "節目を探せませんでした：" + e.message; }
+        else { console.error(e); swingNote.textContent = "節目を探せませんでした：" + e.message + "。骨格が出なくなったときは、ページを読み込み直してください。"; }
       } finally {
         scanCb = null; scanning = false; scanOverlay.classList.remove("show");
         try { pose.reset && pose.reset(); } catch (e) {}
@@ -2959,6 +2966,7 @@
 
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.20", t: ["節目探しが途中で止まる不具合を直しました", "探す時間も短くなりました"] },
       { v: "v24.19", t: ["節目を探すと画面が落ちる不具合を直しました"] },
       { v: "v24.18", t: ["スイングの節目を自動で探せます（試験版）", "AとBを、着地の瞬間で合わせられます"] },
       { v: "v24.17", t: ["膝の角度の計算ずれを直しました", "前の版の角度とは数値が変わります"] },
