@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.17 iPhone対応</title>
+  <title>スイング動作解析 v24.18 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -424,10 +424,17 @@
     .guide .kbd { display: inline-block; min-width: 1.6em; text-align: center; padding: 0 6px; border: 1px solid #44597a; border-radius: 6px; background: #0f1520; }
     .guide .qa { background: #161d29; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
     .guide .qa b { display: block; } .guide .qa span { color: #c9d4e4; }
+    /* v24.18：節目を探している間の表示 */
+    #scanOverlay { position: fixed; inset: 0; background: rgba(8,12,20,.82); z-index: 60; display: none; align-items: center; justify-content: center; }
+    #scanOverlay.show { display: flex; }
+    #scanOverlay .box { background: #161d29; border: 1px solid #2f3b52; border-radius: 12px; padding: 18px 20px; width: min(86vw, 360px); text-align: center; }
+    #scanOverlay progress { width: 100%; height: 14px; margin: 12px 0 6px; }
+    #scanOverlay button { margin-top: 10px; min-height: 44px; padding: 0 18px; }
+    .swing-note { font-size: 12px; color: #9fb0c7; margin: 6px 0 0; line-height: 1.5; }
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.17</h1>
+  <h1>野球スイング動作解析 v24.18</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -505,6 +512,21 @@
       </div>
 
 
+        </div>
+
+        <div class="panel">
+      <h2>スイングの節目で合わせる（試験版）</h2>
+      <div class="metric"><span>打つ手</span>
+        <select id="batHandSelect"><option value="R">右打ち</option><option value="L">左打ち（未確認）</option></select>
+      </div>
+      <div class="btn-row"><button id="scanBtn">節目を探す（A・B）</button></div>
+      <div class="metric"><span>A のスイング</span><select id="swingASelect" disabled><option value="">未検出</option></select></div>
+      <div class="metric"><span>B のスイング</span><select id="swingBSelect" disabled><option value="">未検出</option></select></div>
+      <div class="btn-row">
+        <button id="alignLandBtn" disabled>着地で合わせる</button>
+        <button id="alignImpBtn" disabled>インパクトで合わせる</button>
+      </div>
+      <p class="swing-note" id="swingNote">動画を選んで「節目を探す」を押すと、足を上げて踏み込む動きから、スイングの位置を見つけます。右打ちの人を、正面寄りから撮った動画で試しました。動画の中だけで調べます。</p>
         </div>
       </section>
       <section class="pane" data-pane="view">
@@ -662,6 +684,8 @@
   </div>
 
   <div id="whatsnew" class="whatsnew" hidden><b id="wnTitle"></b><ul id="wnList"></ul><button id="wnMore"></button></div>
+  <div id="scanOverlay"><div class="box"><b id="scanTitle">節目を探しています…</b><progress id="scanProg" max="100" value="0"></progress><div id="scanTxt" class="swing-note"></div><button id="scanCancel">中止</button></div></div>
+
   <div id="guide" class="guide" hidden>
     <div class="guide-head"><b>使い方・設定ガイド</b><button id="guideClose">✕ 閉じる</button></div>
     <div class="guide-body">
@@ -824,11 +848,33 @@
         <p class="tip">💡 「設定」タブの「骨格の精度」で選べます。高精度は、はじめて使うときに少し読み込みます（ネットが必要です）。動きがカクカクしたら、「標準」にもどしましょう。</p>
       </details>
 
-      <details><summary>⑪ こまったときは</summary>
+      <details><summary>⑪ スイングの節目で合わせる（試験版）</summary>
+        <svg class="fig" viewBox="0 0 320 150" role="img" aria-label="着地の瞬間でAとBをそろえる図">
+          <rect x="1" y="1" width="318" height="148" rx="10" fill="#0f1520" stroke="#2f3b52"/>
+          <text x="14" y="40" fill="#4ea8de" font-size="14" font-weight="bold">A</text>
+          <rect x="34" y="33" width="270" height="8" rx="4" fill="#2f3b52"/>
+          <circle cx="104" cy="37" r="6" fill="#9fb0c7"/><circle cx="150" cy="37" r="7" fill="#36a882"/><circle cx="170" cy="37" r="6" fill="#e05a5a"/>
+          <text x="14" y="96" fill="#ffa94d" font-size="14" font-weight="bold">B</text>
+          <rect x="34" y="89" width="270" height="8" rx="4" fill="#2f3b52"/>
+          <circle cx="134" cy="93" r="6" fill="#9fb0c7"/><circle cx="150" cy="93" r="7" fill="#36a882"/><circle cx="162" cy="93" r="6" fill="#e05a5a"/>
+          <line x1="150" y1="22" x2="150" y2="104" stroke="#36a882" stroke-dasharray="4 3"/>
+          <text x="150" y="16" fill="#eef2f7" font-size="12" text-anchor="middle">着地がそろう</text>
+          <text x="104" y="60" fill="#9fb0c7" font-size="11" text-anchor="middle">足を上げる</text>
+          <text x="172" y="60" fill="#e05a5a" font-size="11" text-anchor="start">インパクト</text>
+          <text x="160" y="132" fill="#9fb0c7" font-size="12" text-anchor="middle">灰＝足を上げる　緑＝着地　赤＝打つ瞬間</text>
+        </svg>
+        <p>人によって、足を上げるタイミングも、打つまでの長さもちがいます。そこで、<b>スイングの大事な3つの瞬間を自動で探して</b>、そろえて見られるようにします。たとえるなら、2本の映画を「いちばんの見せ場」で重ねる感じです。</p>
+        <ol class="plain"><li>動画AとBを選ぶ。</li><li>「再生」タブの「節目を探す（A・B）」を押す。数十秒かかります。終わるまで待ちます。</li><li>AとBで、くらべたいスイングを選ぶ（1回目・2回目…）。</li><li>「着地で合わせる」か「インパクトで合わせる」を押す。</li><li>「再生」を押すと、選んだ瞬間がAとBで同時になります。</li></ol>
+        <p class="tip">💡 足を上げて踏み込む形のスイング向けです。右打ちの人を、体の正面寄りから撮った動画で試しました。左打ちは、まだ確かめていません。</p>
+        <p class="tip">💡 見つかる位置は目安です。ずれていたら、これまでどおり「現位置をA開始に」で直せます。</p>
+      </details>
+
+      <details><summary>⑫ こまったときは</summary>
         <div class="qa"><b>Q. 骨組み（骨格）が出ません</b><span>はじめて使うときは、ネットにつながっている場所で開いてください。</span></div>
         <div class="qa"><b>Q. 骨格の足がずれます</b><span>止めて見ると、高精度で合いやすくなります。「骨格の精度」を見てください。</span></div>
         <div class="qa"><b>Q. 動きがカクカクします</b><span>「骨格」をOFFにするか、「動画B 色味」を「なし」にしてみてください。</span></div>
         <div class="qa"><b>Q. 印（ピン）が赤くなりました</b><span>見失っています。正しい場所へドラッグすると、そこから追いかけ直します。</span></div>
+        <div class="qa"><b>Q. 節目が見つかりません</b><span>足が映っていて、人が画面の真ん中に写る動画か、確かめてください。打つ手の設定も見直します。</span></div>
         <div class="qa"><b>Q. 最初からやり直したい</b><span>ページを開き直します。設定は残ります。</span></div>
       </details>
 
@@ -950,6 +996,8 @@
     bThinSelect.addEventListener("change", () => { bThin = Number(bThinSelect.value) || 1; });
     let startTimeA = 0;
     let startTimeB = 0;
+    let scanning = false, scanCb = null, scanCancel = false; // v24.18：節目の探索
+    const swings = { A: [], B: [] };
     let overlayAlpha = 0.45;
     let offsetX = 0;
     let offsetY = 0;
@@ -1344,6 +1392,7 @@
     // 動画Bの現在コマ：ピン追尾（同期）→骨格（非同期・処理中なら間引き）
     let bCnt = 0;
     async function processFrameB() {
+      if (scanning) return;
       if (!videoB.videoWidth || viewMode === "single") return;
       if (!pinsB.length && !showPoseB) return;
       runOn(srcB, updateTrackedPins);
@@ -1418,6 +1467,7 @@
       if (jumped && po && typeof po.reset === "function") { try { po.reset(); } catch (e) {} }
     }
     function handlePoseResults(results) {
+      if (scanCb) { scanCb(results); return; } // 節目探索中は、結果を探索側に渡す
       currentLandmarks = calmLegs(results.poseLandmarks || null, smStA, !videoA.paused);
       latestWristPx = getWristMidpointPx(currentLandmarks);
 
@@ -1762,6 +1812,7 @@
     }
 
     async function processCurrentFrame() {
+      if (scanning) return;
       if (!videoA.videoWidth || !videoA.videoHeight) return;
       if (showPose && pose && !poseFailed) {
         if (poseBusy) { poseQueued = true; return; }
@@ -2002,7 +2053,7 @@
       pins = [];
       spanStart = null;
       spanEnd = null;
-      startTimeA = 0;
+      startTimeA = 0; swings.A = []; refreshSwingUi();
       if (videoA.dataset.url) URL.revokeObjectURL(videoA.dataset.url);
       videoA.dataset.url = URL.createObjectURL(file);
       videoA.muted = true;
@@ -2031,7 +2082,7 @@
       if (videoB.dataset.url) { URL.revokeObjectURL(videoB.dataset.url); videoB.dataset.url = ""; }
       videoB.removeAttribute("src"); videoB.load();
       fileInputB.value = "";
-      startTimeB = 0;
+      startTimeB = 0; swings.B = []; refreshSwingUi();
       pinsB = []; currentLandmarksB = null; wristTrailB = []; srcB.stamp = ""; cacheB.key = "";
       releasePoseB();
       updateUnloadB(); updateMetrics(); renderFrames();
@@ -2045,7 +2096,7 @@
       videoA.pause(); // 読み込み中は再生を止める
       keepA = videoA.src ? videoA.currentTime : null;
       videoB.pause();
-      startTimeB = 0;
+      startTimeB = 0; swings.B = []; refreshSwingUi();
       pinsB = []; currentLandmarksB = null; wristTrailB = []; srcB.stamp = "";
       if (poseB && poseB.reset) { try { poseB.reset(); } catch (err) {} }
       if (videoB.dataset.url) URL.revokeObjectURL(videoB.dataset.url);
@@ -2692,9 +2743,217 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.17";
+    const APP_VERSION = "v24.18";
+    // ---- v24.18：スイングの節目（始動・着地・インパクト）を自動で探す ----
+    // 考え方：バッターは、足を上げて踏み込み、ボールを打つ。「前足が上がる」と「手が速く動く」の2つを手がかりにする。
+    //  1) 動画を1秒に10コマで調べて、スイングのおおよその位置を探す（粗い調べ）
+    //  2) 見つけた位置の前後2秒を、1秒に30コマで調べ直して、節目を決める（細かい調べ）
+    // 画面に出ている動画とは別の「見えない動画」を使うので、今の表示は壊れない。通信は使わない。
+    const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+    const batHandSelect = document.getElementById("batHandSelect");
+    const scanBtn = document.getElementById("scanBtn");
+    const swingASelect = document.getElementById("swingASelect");
+    const swingBSelect = document.getElementById("swingBSelect");
+    const alignLandBtn = document.getElementById("alignLandBtn");
+    const alignImpBtn = document.getElementById("alignImpBtn");
+    const swingNote = document.getElementById("swingNote");
+    const scanOverlay = document.getElementById("scanOverlay");
+    const scanProg = document.getElementById("scanProg");
+    const scanTxt = document.getElementById("scanTxt");
+    const scanTitle = document.getElementById("scanTitle");
+
+    // 欠けた所（人が検出できなかったコマ）を前後から埋める
+    function fillGaps(a) {
+      const out = a.slice(), n = out.length;
+      let first = -1; for (let i = 0; i < n; i++) if (!Number.isNaN(out[i])) { first = i; break; }
+      if (first < 0) return out;
+      for (let i = 0; i < first; i++) out[i] = out[first];
+      let prev = first;
+      for (let i = first + 1; i < n; i++) {
+        if (Number.isNaN(out[i])) continue;
+        for (let j = prev + 1; j < i; j++) out[j] = out[prev] + (out[i] - out[prev]) * (j - prev) / (i - prev);
+        prev = i;
+      }
+      for (let i = prev + 1; i < n; i++) out[i] = out[prev];
+      return out;
+    }
+    // 移動平均(両端は端の値で延長)
+    function smoothArr(a, k) {
+      const f = fillGaps(a), n = f.length, h = k >> 1, out = new Array(n);
+      for (let i = 0; i < n; i++) {
+        let sum = 0;
+        for (let j = -h; j <= h; j++) sum += f[Math.min(n - 1, Math.max(0, i + j))];
+        out[i] = sum / k;
+      }
+      return out;
+    }
+    function median(a) { const b = a.filter((x) => !Number.isNaN(x)).sort((x, y) => x - y); if (!b.length) return NaN; const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
+    function percentile(a, p) { const b = a.slice().sort((x, y) => x - y); if (!b.length) return 0; const r = (b.length - 1) * p / 100, lo = Math.floor(r), hi = Math.ceil(r); return b[lo] + (b[hi] - b[lo]) * (r - lo); }
+
+    // 1コマ分の骨格を、見えない動画から取る。人が見つからなければ null
+    async function grabPose(sv, t) {
+      await new Promise((res) => {
+        let done = false; const fin = () => { if (done) return; done = true; sv.removeEventListener("seeked", fin); res(); };
+        sv.addEventListener("seeked", fin); setTimeout(fin, 2500);
+        if (Math.abs(sv.currentTime - t) < 0.0005) { fin(); return; }
+        sv.currentTime = t;
+      });
+      let got = null;
+      scanCb = (r) => { got = r.poseLandmarks ? r.poseLandmarks.map((p) => [p.x, p.y]) : null; };
+      try { pose.reset && pose.reset(); } catch (e) {}
+      await pose.send({ image: sv });
+      return got;
+    }
+
+    // 粗い調べ：手の速さの山のうち、前足を上げて踏み込んでいるものを「スイング」とする
+    function coarseSwings(L, fps, ankleIdx) {
+      const T = L.length;
+      const height = L.map((l) => l ? Math.max(...l.map((p) => p[1])) - Math.min(...l.map((p) => p[1])) : NaN);
+      const valid = L.map((l, i) => !!l && height[i] > 0.28 && height[i] < 0.6);
+      const torso = L.map((l, i) => valid[i] ? Math.hypot((l[11][0] + l[12][0]) / 2 - (l[23][0] + l[24][0]) / 2, (l[11][1] + l[12][1]) / 2 - (l[23][1] + l[24][1]) / 2) : NaN);
+      const med = median(torso);
+      if (!(med > 0)) return [];
+      const hxr = L.map((l, i) => valid[i] ? (l[15][0] + l[16][0]) / 2 : NaN), hyr = L.map((l, i) => valid[i] ? (l[15][1] + l[16][1]) / 2 : NaN);
+      const hx = smoothArr(hxr, 3), hy = smoothArr(hyr, 3);
+      const speed = hx.map((x, i) => valid[i] && i > 0 ? Math.hypot(x - hx[i - 1], hy[i] - hy[i - 1]) * fps / med : 0);
+      const vs = speed.filter((x, i) => valid[i]);
+      if (!vs.length) return [];
+      const thr = Math.max(2.0, 0.45 * percentile(vs, 99));
+      const peaks = [];
+      for (let i = 1; i < T - 1; i++) {
+        if (speed[i] >= thr && speed[i] >= speed[i - 1] && speed[i] >= speed[i + 1]) {
+          if (!peaks.length || i - peaks[peaks.length - 1] > Math.floor(1.5 * fps)) peaks.push(i);
+          else if (speed[i] > speed[peaks[peaks.length - 1]]) peaks[peaks.length - 1] = i;
+        }
+      }
+      const la = smoothArr(L.map((l, i) => valid[i] ? l[ankleIdx][1] : NaN), 3);
+      const out = [];
+      for (const p of peaks) {
+        const a = Math.max(0, p - Math.floor(1.5 * fps));
+        const base = median(la.slice(Math.max(0, p - Math.floor(4 * fps)), p + 1));
+        const lift = base - Math.min(...la.slice(a, p + 1)); // 前足が上がった量（画面の高さに対する割合）
+        if (lift >= 0.04 && lift <= 0.12) out.push(p / fps);   // 足を上げていない動き(バットを投げる等)は除く
+      }
+      return out;
+    }
+
+    // 細かい調べ：1秒30コマの骨格から、始動・着地・インパクトを決める
+    function refineSwing(L, t0, fps, tCoarse, W, H, ankleIdx) {
+      const T = L.length;
+      if (L.filter((l) => l).length < T * 0.5) return null; // 人があまり見つからない
+      const col = (idx, ax, mul) => smoothArr(L.map((l) => l ? l[idx][ax] * mul : NaN), 5);
+      const mid = (i, j, ax, mul) => { const a = col(i, ax, mul), b = col(j, ax, mul); return a.map((v, k) => (v + b[k]) / 2); };
+      const shx = mid(11, 12, 0, W), shy = mid(11, 12, 1, H), hpx = mid(23, 24, 0, W), hpy = mid(23, 24, 1, H);
+      const sc = median(shx.map((x, i) => Math.hypot(x - hpx[i], shy[i] - hpy[i])));
+      if (!(sc > 0)) return null;
+      const hx = mid(15, 16, 0, W), hy = mid(15, 16, 1, H);
+      const sp = hx.map((x, i) => i ? Math.hypot(x - hx[i - 1], hy[i] - hy[i - 1]) * fps / sc : 0);
+      const la = col(ankleIdx, 1, H).map((y) => y / sc);   // 前足首の高さ（小さいほど高い）
+      const imp0 = Math.round((tCoarse - t0) * fps);
+      const a = Math.max(0, imp0 - Math.round(1.5 * fps));
+      const end = Math.min(T, imp0 + 5);
+      let top = a; for (let i = a; i < end; i++) if (la[i] < la[top]) top = i;
+      const base = median(la.slice(a, a + 5));
+      let start = top; while (start > a && la[start] < base - 0.05) start--;           // 始動：足が上がり始めた所
+      let land = top; while (land < T - 1 && la[land] < la[top] + 0.9 * (base - la[top])) land++; // 着地：足が下がり切った所
+      const s0 = Math.max(0, land - 3), s1 = Math.min(T, land + Math.round(0.4 * fps));
+      let imp = s0; for (let i = s0; i < s1; i++) if (sp[i] > sp[imp]) imp = i;         // インパクト：手が最も速い所
+      if (land > imp) land = Math.max(start, imp); // 着地がインパクトより後ろに出たときは、インパクトに合わせる（着地とインパクトがほぼ同時のスイング）
+      return { start: t0 + start / fps, land: t0 + land / fps, impact: t0 + imp / fps };
+    }
+
+    async function scanVideo(v, label, ankleIdx, onProg) {
+      const sv = document.createElement("video");
+      sv.muted = true; sv.playsInline = true; sv.preload = "auto";
+      sv.src = v.currentSrc || v.src;
+      await new Promise((res, rej) => { sv.onloadeddata = res; sv.onerror = () => rej(new Error("動画を読めませんでした")); setTimeout(() => rej(new Error("動画の読み込みに時間がかかりすぎました")), 15000); });
+      const dur = sv.duration, W = sv.videoWidth, H = sv.videoHeight;
+      const nC = Math.max(1, Math.floor(dur * 10));
+      const L = [];
+      for (let i = 0; i < nC; i++) {
+        if (scanCancel) throw new Error("cancel");
+        L.push(await grabPose(sv, Math.min(dur - 0.02, i / 10)));
+        onProg(`${label}：スイングの位置を探しています`, i / nC * 0.6);
+      }
+      const cands = coarseSwings(L, 10, ankleIdx);
+      const res = [];
+      for (let k = 0; k < cands.length; k++) {
+        const t0 = Math.max(0, cands[k] - 1.5), n = Math.floor(Math.min(2.0, dur - 0.02 - t0) * 30);
+        const L2 = [];
+        for (let i = 0; i < n; i++) {
+          if (scanCancel) throw new Error("cancel");
+          L2.push(await grabPose(sv, t0 + i / 30));
+          onProg(`${label}：${k + 1}回目の節目を調べています`, 0.6 + 0.4 * (k + i / n) / cands.length);
+        }
+        const r = refineSwing(L2, t0, 30, cands[k], W, H, ankleIdx);
+        if (r) res.push(r);
+      }
+      sv.removeAttribute("src"); sv.load();
+      return res;
+    }
+
+    function refreshSwingUi() {
+      const fill = (sel, arr) => {
+        sel.innerHTML = arr.length ? arr.map((s, i) => `<option value="${i}">${i + 1}回目（着地 ${s.land.toFixed(1)}秒）</option>`).join("") : '<option value="">未検出</option>';
+        sel.disabled = !arr.length;
+      };
+      fill(swingASelect, swings.A); fill(swingBSelect, swings.B);
+      const ok = swings.A.length > 0 && swings.B.length > 0;
+      alignLandBtn.disabled = !ok; alignImpBtn.disabled = !ok;
+    }
+
+    async function runScan() {
+      if (scanning) return;
+      const targets = [];
+      const ankle = batHandSelect.value === "L" ? 28 : 27;   // 前足：右打ちは左足、左打ちは右足
+      if (videoA.src) targets.push(["A", videoA]);
+      if (videoB.src) targets.push(["B", videoB]);
+      if (!targets.length) { statusNote.textContent = "先に動画を選んでください。"; return; }
+      if (!pose || poseFailed || !stdReady) { statusNote.textContent = "骨格モデルの準備がまだです。少し待ってからもう一度押してください。"; return; }
+      scanning = true; scanCancel = false;
+      videoA.pause(); if (videoB.src) videoB.pause();
+      while (poseBusy || poseBBusy) await sleepMs(30); // 画面側の骨格取りが終わるのを待つ
+      scanOverlay.classList.add("show"); scanProg.value = 0; scanTxt.textContent = "";
+      const t0 = performance.now(), keepA2 = videoA.currentTime, keepB2 = videoB.currentTime;
+      try {
+        for (let n = 0; n < targets.length; n++) {
+          const [key, v] = targets[n];
+          swings[key] = await scanVideo(v, "動画" + key, ankle, (txt, f) => {
+            scanTxt.textContent = txt; scanProg.value = Math.round((n + f) / targets.length * 100);
+          });
+        }
+        const msg = targets.map(([k]) => `${k}：${swings[k].length}回`).join("　");
+        swingNote.textContent = `節目が見つかりました（${msg}、${Math.round((performance.now() - t0) / 1000)}秒）。AとBでそろえたいスイングを選んで、合わせたい瞬間のボタンを押します。見つからないときは、打つ手や撮り方（正面寄り・足が映る）を確かめてください。`;
+      } catch (e) {
+        if (e.message === "cancel") swingNote.textContent = "中止しました。";
+        else { console.error(e); swingNote.textContent = "節目を探せませんでした：" + e.message; }
+      } finally {
+        scanCb = null; scanning = false; scanOverlay.classList.remove("show");
+        try { pose.reset && pose.reset(); } catch (e) {}
+        refreshSwingUi();
+        if (videoA.src) { processCurrentFrame(); }
+        if (videoB.src) { processFrameB(); }
+      }
+    }
+    scanBtn.addEventListener("click", runScan);
+    document.getElementById("scanCancel").addEventListener("click", () => { scanCancel = true; scanTxt.textContent = "中止しています…"; });
+
+    // 選んだスイングの「着地」または「インパクト」を、AとBでそろえる。開始位置を決めて、既存の「開始位置へ戻す」と同じ動きにする
+    function alignAt(kind) {
+      const a = swings.A[Number(swingASelect.value)], b = swings.B[Number(swingBSelect.value)];
+      if (!a || !b) return;
+      const ta = a[kind], tb = b[kind], pre = Math.min(1.0, ta, tb); // 節目の1秒前から始める（足上げから見られる）
+      startTimeA = ta - pre; startTimeB = tb - pre;
+      updateMetrics();
+      jumpStartBtn.click();
+      statusNote.textContent = `${kind === "land" ? "着地" : "インパクト"}で合わせました。再生すると、A・Bの${kind === "land" ? "着地" : "インパクト"}が同時になります（A ${startTimeA.toFixed(2)}秒 / B ${startTimeB.toFixed(2)}秒から）。`;
+    }
+    alignLandBtn.addEventListener("click", () => alignAt("land"));
+    alignImpBtn.addEventListener("click", () => alignAt("impact"));
+
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.18", t: ["スイングの節目を自動で探せます（試験版）", "AとBを、着地の瞬間で合わせられます"] },
       { v: "v24.17", t: ["膝の角度の計算ずれを直しました", "前の版の角度とは数値が変わります"] },
       { v: "v24.16", t: ["骨格が出なくなる不具合を直しました", "起動直後の読み込みの順番を直しました"] },
       { v: "v24.15", t: ["縦動画が、大きく見られるようになりました", "設定を開くと、動画は少し小さくなります"] },
