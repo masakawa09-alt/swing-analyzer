@@ -11,7 +11,7 @@
   <script>try{if(navigator.standalone||matchMedia("(display-mode: standalone)").matches)document.documentElement.classList.add("standalone");}catch(e){}</script>
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   <link rel="icon" type="image/png" href="apple-touch-icon.png" />
-  <title>スイング動作解析 v24.24 iPhone対応</title>
+  <title>スイング動作解析 v24.25 iPhone対応</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -430,11 +430,15 @@
     #scanOverlay .box { background: #161d29; border: 1px solid #2f3b52; border-radius: 12px; padding: 18px 20px; width: min(86vw, 360px); text-align: center; }
     #scanOverlay progress { width: 100%; height: 14px; margin: 12px 0 6px; }
     #scanOverlay button { margin-top: 10px; min-height: 44px; padding: 0 18px; }
+    .cmp-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+    .cmp-table th, .cmp-table td { padding: 6px 4px; text-align: right; border-bottom: 1px solid #2a3547; }
+    .cmp-table th:first-child, .cmp-table td:first-child { text-align: left; }
+    .cmp-table td.diff { font-weight: bold; color: #ffd27a; }
     .swing-note { font-size: 12px; color: #9fb0c7; margin: 6px 0 0; line-height: 1.5; }
   </style>
 </head>
 <body>
-  <h1>野球スイング動作解析 v24.24</h1>
+  <h1>野球スイング動作解析 v24.25</h1>
 
   <div class="main-grid">
     <div class="vcol" id="vcol">
@@ -528,6 +532,14 @@
         <button id="alignImpBtn" disabled>インパクトへ</button>
       </div>
       <p class="swing-note" id="swingNote">動画を選んで「節目を探す」を押すと、足を上げて踏み込む動きから、スイングの位置を見つけます。右打ちの人を、正面寄りから撮った動画で試しました。動画の中だけで調べます。</p>
+        </div>
+
+        <div class="panel">
+      <h2>A・Bの数値くらべ</h2>
+      <p class="swing-note">AとBを、くらべたい場面で止めてください（「1コマ」ボタンで調整）。止めているコマの数値が、下に出ます。</p>
+      <table class="cmp-table" id="cmpTable"><thead><tr><th>項目</th><th>A</th><th>B</th><th>差(B−A)</th></tr></thead><tbody id="cmpBody"></tbody></table>
+      <div class="btn-row"><button id="cmpBOnBtn">B骨格をONにする</button></div>
+      <p class="swing-note" id="cmpNote"></p>
         </div>
       </section>
       <section class="pane" data-pane="view">
@@ -865,7 +877,7 @@
           <text x="160" y="132" fill="#9fb0c7" font-size="12" text-anchor="middle">灰＝足を上げる　緑＝着地　赤＝打つ瞬間</text>
         </svg>
         <p>人によって、足を上げるタイミングも、打つまでの長さもちがいます。そこで、<b>スイングの大事な3つの瞬間を自動で探して</b>、そろえて見られるようにします。たとえるなら、2本の映画を「いちばんの見せ場」で重ねる感じです。</p>
-        <ol class="plain"><li>動画AとBを選ぶ。</li><li>「再生」タブの「節目を探す（A・B）」を押す。数十秒かかります。終わるまで待ちます。</li><li>AとBで、くらべたいスイングを選ぶ（1回目・2回目…）。</li><li>「始動へ」「着地へ」「インパクトへ」のどれかを押す。AとBが、その瞬間のコマにジャンプします。</li><li>「1コマ」ボタンで、前後をコマ送りして見られます。「再生」を押すと、そこから動きます。</li><li>始動＝足を上げ始めた瞬間、着地＝前の足が地面についた瞬間、インパクト＝手元が一番速い瞬間（ボールに当たる少し前の目安）です。</li></ol>
+        <ol class="plain"><li>動画AとBを選ぶ。</li><li>「再生」タブの「節目を探す（A・B）」を押す。数十秒かかります。終わるまで待ちます。</li><li>AとBで、くらべたいスイングを選ぶ（1回目・2回目…）。</li><li>「始動へ」「着地へ」「インパクトへ」のどれかを押す。AとBが、その瞬間のコマにジャンプします。</li><li>「1コマ」ボタンで、前後をコマ送りして見られます。「再生」を押すと、そこから動きます。</li><li>始動＝足を上げ始めた瞬間、着地＝前の足が地面についた瞬間、インパクト＝手元が一番速い瞬間（ボールに当たる少し前の目安）です。</li></ol><p class="swing-note" style="font-size:14px">【数値くらべ】「再生」タブの「A・Bの数値くらべ」に、止めているコマの角度が、AとBで並びます。右端が、Bの数値からAの数値を引いた差です。くらべたい場面（たとえば、足がついた瞬間）に、AとBそれぞれを「1コマ」ボタンで合わせて止めて、数字を見ます。数字でわかるのは「何が違うか」までです。直し方は、動画といっしょに考えます。</p>
         <p class="tip">💡 足を上げて踏み込む形のスイング向けです。右打ちの人を、体の正面寄りから撮った動画で試しました。左打ちは、まだ確かめていません。</p>
         <p class="tip">💡 見つかる位置は目安です。ずれていたら、これまでどおり「現位置をA開始に」で直せます。</p>
       </details>
@@ -2746,7 +2758,7 @@
       document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     })();
     // ---- 更新チェック：起動時と、アプリに戻ってきたときに確認。作業中でなければ自動で更新 ----
-    const APP_VERSION = "v24.24";
+    const APP_VERSION = "v24.25";
     // ---- v24.18：スイングの節目（始動・着地・インパクト）を自動で探す ----
     // 考え方：バッターは、足を上げて踏み込み、ボールを打つ。「前足が上がる」と「手が速く動く」の2つを手がかりにする。
     //  1) 動画を1秒に10コマで調べて、スイングのおおよその位置を探す（粗い調べ）
@@ -3004,8 +3016,42 @@
     alignLandBtn.addEventListener("click", () => alignAt("land"));
     alignImpBtn.addEventListener("click", () => alignAt("impact"));
 
+
+    // ---- v24.25：A・Bの数値くらべ（止めているコマの角度を、AとBで並べて、差を出す）----
+    // 角度はすべて「画面の中の2次元」の角度。前から撮った動画では、腕など奥行きのある動きは正確に出ません
+    function cmpValues(l, v) {
+      if (!l || !v) return null;
+      const w = v.videoWidth || 1, h = v.videoHeight || 1;
+      const P = (i) => ({ x: l[i].x * w, y: l[i].y * h });
+      const wrap = (d) => { while (d > 90) d -= 180; while (d < -90) d += 180; return d; }; // -90〜90度に収める
+      const lineTilt = (i, j) => { const a = P(i), b = P(j); return wrap(Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI); }; // 水平からの傾き
+      const sh = { x: (P(11).x + P(12).x) / 2, y: (P(11).y + P(12).y) / 2 }, hp = { x: (P(23).x + P(24).x) / 2, y: (P(23).y + P(24).y) / 2 };
+      return {
+        "左膝": calcAngleDeg(l[23], l[25], l[27], v), "右膝": calcAngleDeg(l[24], l[26], l[28], v),
+        "左ひじ": calcAngleDeg(l[11], l[13], l[15], v), "右ひじ": calcAngleDeg(l[12], l[14], l[16], v),
+        "肩ラインの傾き": lineTilt(11, 12), "腰ラインの傾き": lineTilt(23, 24),
+        "体の傾き": Math.atan2(sh.x - hp.x, -(sh.y - hp.y)) * 180 / Math.PI   // 腰→肩が、まっすぐ上から、画面の右へ何度傾くか
+      };
+    }
+    function refreshCompare() {
+      const body = document.getElementById("cmpBody"); if (!body) return;
+      const a = cmpValues(currentLandmarks, videoA), b = videoB.src ? cmpValues(currentLandmarksB, videoB) : null;
+      const names = ["左膝", "右膝", "左ひじ", "右ひじ", "肩ラインの傾き", "腰ラインの傾き", "体の傾き"];
+      const f = (x) => (x == null || isNaN(x)) ? "--" : x.toFixed(0) + "°";
+      body.innerHTML = names.map((n) => {
+        const x = a ? a[n] : null, y = b ? b[n] : null;
+        const d = (x == null || y == null || isNaN(x) || isNaN(y)) ? "--" : ((y - x) >= 0 ? "+" : "") + (y - x).toFixed(0) + "°";
+        return `<tr><td>${n}</td><td>${f(x)}</td><td>${f(y)}</td><td class="diff">${d}</td></tr>`;
+      }).join("");
+      document.getElementById("cmpNote").textContent = (a ? "" : "Aの骨格が出ていません。") + (b ? "" : (videoB.src ? (showPoseB ? "Bの骨格が出ていません。" : "Bの数値を出すには、「B骨格をONにする」を押してください。") : "動画Bを選ぶと、くらべられます。")) +
+        "数値は画面の中の角度です。左右は、画面でなく、選手の左右です。「体の傾き」と「傾き」は、＋が画面の右・右下がりです。ひじは前から撮ると不正確です。";
+    }
+    document.getElementById("cmpBOnBtn").addEventListener("click", () => { if (!showPoseB) togglePoseBBtn.click(); });
+    setInterval(() => { if (!document.hidden && !scanning) refreshCompare(); }, 400);
+
     // ---- v24：更新のお知らせ（版が変わった最初の起動だけ）と使い方ガイド ----
     const RELEASE_NOTES = [
+      { v: "v24.25", t: ["A・Bの角度を並べて、差を出します", "止めたコマの数値をくらべられます"] },
       { v: "v24.24", t: ["始動・着地・インパクトへジャンプできます", "ジャンプ後、1コマずつ前後を見られます"] },
       { v: "v24.23", t: ["動画が黒いままのとき、節目探しが失敗しにくくなりました"] },
       { v: "v24.22", t: ["節目が見つからないとき、理由を表示します", "骨格が働かないときは、自動でやり直します"] },
